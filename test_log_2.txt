@@ -1,4 +1,0 @@
-00:00 +0: loading C:/Users/raif/.gemini/antigravity/scratch/my_flutter_app/test/calculation_test.dart
-00:00 +0: Calculate processes game properly and updates moveCounts
-Pawn Strength: 1.071
-00:00 +1: All tests passed!
