@@ -1,0 +1,39 @@
+name: my_flutter_app
+description: A new Flutter project.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0        # API istekleri için
+  chess: ^0.8.1       # PGN parse etmek ve tahta durumunu yönetmek için (Şart!)
+  fl_chart: ^0.69.0   # Radar grafiği ve diğer grafikler için
+  cupertino_icons: ^1.0.2
+  shared_preferences: ^2.5.4
+  intl: ^0.20.2
+  flutter_svg: ^2.2.3
+  chess_vectors_flutter: ^1.1.0
+  stockfish_chess_engine: ^0.8.2
+  flutter_localizations:
+    sdk: flutter
+  url_launcher: ^6.3.0 # For opening Lichess puzzles
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^2.0.0
+  flutter_launcher_icons: "^0.13.1"
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icon.png"
+  min_sdk_android: 21 # android min sdk min:16, default 21
+
+
+flutter:
+  uses-material-design: true

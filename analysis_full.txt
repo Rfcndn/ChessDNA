@@ -1,0 +1,7 @@
+﻿Analyzing game_list_page.dart...                                
+
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:115:34 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:118:61 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:163:34 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:166:61 - use_build_context_synchronously
+

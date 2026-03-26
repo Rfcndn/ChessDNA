@@ -1,0 +1,8 @@
+00:00 +0: loading C:/Users/raif/.gemini/antigravity/scratch/my_flutter_app/test/calculation_test.dart
+00:00 +0: Calculate processes game properly and updates moveCounts
+00:00 +0 -1: Calculate processes game properly and updates moveCounts [E]
+  type '_Map<String, String>' is not a subtype of type 'String'
+  package:my_flutter_app/calculation.dart 141:20  ChessValueCalculator.calculate
+  test\calculation_test.dart 26:59                main.<fn>
+  
+00:00 +0 -1: Some tests failed.

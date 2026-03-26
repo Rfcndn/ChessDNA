@@ -1,0 +1,13 @@
+
+--- Testing Zksnzkw ---
+Fetched 10 games for Zksnzkw.
+Processed 10 games. (Has ACPL: false)
+Result Zksnzkw: {p: 0.999, n: 3.071, b: 2.925, r: 5.119, q: 8.775}
+
+--- Testing Ediz_Guler ---
+Fetched 1 games for Ediz_Guler.
+Processed 1 games. (Has ACPL: false)
+First raw game (Ediz_Guler) keys: [id, rated, variant, speed, perf, createdAt, lastMoveAt, status, source, players, winner, moves, pgn, clock]
+Variant: standard
+Speed: rapid
+Result Ediz_Guler: {p: 1.0, n: 3.0, b: 3.0, r: 5.0, q: 9.0}

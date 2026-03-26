@@ -1,0 +1,60 @@
+﻿
+   info - 'value' is deprecated and shouldn't be used. Use component accessors like .r or .g, or toARGB32 for an explicit conversion - lib\models\player_data.dart:30:22 - deprecated_member_use
+   info - Don't use 'BuildContext's across async gaps - lib\pages\analysis_compare_page.dart:145:33 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\analysis_compare_page.dart:180:34 - use_build_context_synchronously
+   info - 'value' is deprecated and shouldn't be used. Use component accessors like .r or .g, or toARGB32 for an explicit conversion - lib\pages\analysis_compare_page.dart:215:52 - deprecated_member_use
+   info - 'value' is deprecated and shouldn't be used. Use component accessors like .r or .g, or toARGB32 for an explicit conversion - lib\pages\analysis_compare_page.dart:226:34 - deprecated_member_use
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:115:34 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:118:61 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:163:34 - use_build_context_synchronously
+   info - Don't use 'BuildContext's across async gaps - lib\pages\game_list_page.dart:166:61 - use_build_context_synchronously
+   info - Use 'const' with the constructor to improve performance - lib\pages\game_replay_page.dart:625:23 - prefer_const_constructors
+   info - Statements in an if should be enclosed in a block - lib\pages\game_replay_page.dart:1479:9 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\pages\game_replay_page.dart:1481:9 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\pages\game_replay_page.dart:1483:9 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\pages\game_replay_page.dart:1485:9 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\pages\game_replay_page.dart:1487:9 - curly_braces_in_flow_control_structures
+   info - Don't invoke 'print' in production code - lib\request.dart:79:9 - avoid_print
+   info - Don't invoke 'print' in production code - lib\request.dart:95:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\request.dart:110:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\chess_com_service.dart:167:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:27:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:33:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:38:5 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:66:9 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:77:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:85:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:87:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:103:9 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:107:7 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:112:5 - avoid_print
+   info - Don't invoke 'print' in production code - lib\services\stockfish_service.dart:148:7 - avoid_print
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\analysis_radar_chart.dart:124:55 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\analysis_radar_chart.dart:140:53 - deprecated_member_use
+   info - 'swapAnimationDuration' is deprecated and shouldn't be used. Please use [duration] instead - lib\widgets\analysis_radar_chart.dart:147:21 - deprecated_member_use
+   info - 'swapAnimationCurve' is deprecated and shouldn't be used. Please use [curve] instead - lib\widgets\analysis_radar_chart.dart:148:21 - deprecated_member_use
+warning - The value of the local variable 'keys' isn't used - lib\widgets\analysis_radar_chart.dart:224:11 - unused_local_variable
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:239:29 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:241:41 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:265:39 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:282:30 - deprecated_member_use
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:314:7 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:317:7 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:321:7 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:330:11 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:332:11 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:334:11 - curly_braces_in_flow_control_structures
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:337:11 - curly_braces_in_flow_control_structures
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:343:31 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:345:43 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:367:47 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:372:41 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:393:32 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:538:50 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:549:51 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:573:59 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:581:55 - deprecated_member_use
+   info - Statements in an if should be enclosed in a block - lib\widgets\player_detail_sheet.dart:633:7 - curly_braces_in_flow_control_structures
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\widgets\player_detail_sheet.dart:709:59 - deprecated_member_use
+   info - Don't invoke 'print' in production code - test\calculation_test.dart:83:5 - avoid_print
+
