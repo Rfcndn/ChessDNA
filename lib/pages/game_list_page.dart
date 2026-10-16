@@ -43,6 +43,12 @@ class _GameListPageState extends State<GameListPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lichessUser != widget.lichessUser ||
         oldWidget.chessComUser != widget.chessComUser) {
+      // Clear old user's games immediately to prevent stale list display
+      setState(() {
+        _games = [];
+        _effectiveUser = null;
+        _errorMessage = null;
+      });
       _loadUserAndGames();
     }
   }
@@ -81,7 +87,7 @@ class _GameListPageState extends State<GameListPage> {
 
       // 1. Try Cache First (if not forced and not loading more)
       if (!forceRefresh && !loadMore) {
-        final cached = await _storageService.getCachedGames(cacheKey);
+        final cached = await _storageService.getCachedGames(cacheKey, user);
         if (cached.isNotEmpty && mounted) {
           setState(() {
             _games = cached;
@@ -205,7 +211,7 @@ class _GameListPageState extends State<GameListPage> {
         }
         games = distinctGames;
 
-        await _storageService.saveCachedGames(cacheKey, games);
+        await _storageService.saveCachedGames(cacheKey, user, games);
       }
 
       if (mounted) {
@@ -597,15 +603,9 @@ class _GameListPageState extends State<GameListPage> {
 
     Widget iconWidget = Icon(icon, color: iconColor);
     if (value == 'lichess') {
-      iconWidget = Image.network(
-        'https://raw.githubusercontent.com/lichess-org/lila/master/public/images/favicon-32-w.png',
-        width: 20,
-        height: 20,
-        color: isSelected ? Colors.white : Colors.white70,
-        errorBuilder: (_, __, ___) => Icon(Icons.bolt, color: iconColor),
-      );
+      iconWidget = ColorFiltered(colorFilter: ColorFilter.mode(isSelected ? Colors.white : Colors.white70, BlendMode.srcIn), child: const Text("♞", style: TextStyle(fontSize: 20, height: 1.0)));
     } else if (value == 'chesscom') {
-      iconWidget = Icon(Icons.public, color: iconColor);
+      iconWidget = ColorFiltered(colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn), child: const Text("♟", style: TextStyle(fontSize: 20, height: 1.0)));
     }
 
     return InkWell(
@@ -688,15 +688,9 @@ class _GameListPageState extends State<GameListPage> {
 
   Widget _getPlatformIcon(String source) {
     if (source.toLowerCase().contains('lichess')) {
-      return Image.network(
-        'https://raw.githubusercontent.com/lichess-org/lila/master/public/images/favicon-32-w.png',
-        width: 16,
-        height: 16,
-        errorBuilder: (_, __, ___) =>
-            const Icon(Icons.nights_stay, size: 16, color: Colors.white),
-      );
+      return const ColorFiltered(colorFilter: ColorFilter.mode(Colors.white, BlendMode.srcIn), child: Text("♞", style: TextStyle(fontSize: 16, height: 1.0)));
     } else {
-      return const Icon(Icons.extension, size: 16, color: AppColors.chessCom);
+      return const ColorFiltered(colorFilter: ColorFilter.mode(AppColors.chessCom, BlendMode.srcIn), child: Text("♟", style: TextStyle(fontSize: 16, height: 1.0)));
     }
   }
 }

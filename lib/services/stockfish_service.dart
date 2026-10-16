@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:stockfish_chess_engine/stockfish_chess_engine.dart';
 
 class StockfishService {
@@ -24,18 +25,18 @@ class StockfishService {
   Future<void> init() async {
     // If already ready, return immediately
     if (isReady && _stockfish != null) {
-      print('[StockfishService] Already initialized and ready.');
+      if (kDebugMode) debugPrint('[StockfishService] Already initialized and ready.');
       return;
     }
 
     // If initializing, wait for it
     if (_readyCompleter != null && !_readyCompleter!.isCompleted) {
-      print('[StockfishService] Already initializing, waiting...');
+      if (kDebugMode) debugPrint('[StockfishService] Already initializing, waiting...');
       await _readyCompleter!.future;
       return;
     }
 
-    print('[StockfishService] Initializing...');
+    if (kDebugMode) debugPrint('[StockfishService] Initializing...');
 
     // Cleanup/Safe reset
     _isDisposed = false;
@@ -63,7 +64,7 @@ class StockfishService {
       if (_isDisposed) return;
       if (retries > 100) {
         // 5 seconds of just native spin up
-        print('[StockfishService] Native engine startup taking long...');
+        if (kDebugMode) debugPrint('[StockfishService] Native engine startup taking long...');
         break;
       }
     }
@@ -74,7 +75,7 @@ class StockfishService {
     // Wait specifically for 'readyok' which completes _readyCompleter
     // Timeout safety increased to 20 seconds
     try {
-      print('[StockfishService] Waiting for engine handshake...');
+      if (kDebugMode) debugPrint('[StockfishService] Waiting for engine handshake...');
 
       // Delay 'isready' slightly to ensure 'uci' is processed
       Future.delayed(const Duration(milliseconds: 200), () {
@@ -82,10 +83,9 @@ class StockfishService {
       });
 
       await _readyCompleter!.future.timeout(const Duration(seconds: 20));
-      print('[StockfishService] Engine is ready for commands.');
+      if (kDebugMode) debugPrint('[StockfishService] Engine is ready for commands.');
     } catch (e) {
-      print(
-          '[StockfishService] Warning: Initialization timed out or failed: $e');
+      if (kDebugMode) debugPrint('[StockfishService] Warning: Initialization timed out or failed: $e');
       // Do not dispose automatically, might be a temporary lag.
       // But _readyCompleter is failed.
       // Reset logic?
@@ -107,16 +107,18 @@ class StockfishService {
           isEmergencyCommand) {
         _stockfish!.stdin = '$command\n';
       } else {
-        print(
-            "[StockfishService] Engine state $stateStr prevents sending: $command");
+        if (kDebugMode) {
+          debugPrint(
+              "[StockfishService] Engine state $stateStr prevents sending: $command");
+        }
       }
     } catch (e) {
-      print("[StockfishService] Send Error: $e");
+      if (kDebugMode) debugPrint("[StockfishService] Send Error: $e");
     }
   }
 
   Future<void> dispose() async {
-    print('[StockfishService] Disposing engine...');
+    if (kDebugMode) debugPrint('[StockfishService] Disposing engine...');
     _isDisposed = true;
     _readyCompleter = null;
 
@@ -139,7 +141,7 @@ class StockfishService {
 
     // Basic FEN validation
     if (fen.split(' ').length < 4) {
-      print("[StockfishService] Invalid FEN blocked: $fen");
+      if (kDebugMode) debugPrint("[StockfishService] Invalid FEN blocked: $fen");
       return;
     }
 
@@ -166,7 +168,7 @@ class StockfishService {
     if (_isDisposed) return;
 
     if (line == 'readyok') {
-      print('[StockfishService] Received readyok');
+      if (kDebugMode) debugPrint('[StockfishService] Received readyok');
       if (_readyCompleter != null && !_readyCompleter!.isCompleted) {
         _readyCompleter!.complete();
       }

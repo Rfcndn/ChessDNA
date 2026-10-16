@@ -27,3 +27,6 @@
 .pub-cache/
 .pub/
 /build/
+
+# Android build outputs
+/android/build/

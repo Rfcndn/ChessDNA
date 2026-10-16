@@ -151,8 +151,9 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
               ),
               if (_touchedPoint != null && _touchedValue != null)
                 Positioned(
-                  left: _touchedPoint!.dx - 25, // Centering heuristic
-                  top: _touchedPoint!.dy - 40,
+                  left: (_touchedPoint!.dx - 25).clamp(
+                      0.0, MediaQuery.of(context).size.width - 80),
+                  top: (_touchedPoint!.dy - 40).clamp(0.0, double.infinity),
                   child: Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

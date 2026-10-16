@@ -8,9 +8,13 @@ class StorageService {
   static const String _keyMyProfile = 'my_profile_username';
   static const String _keyLichessUser = 'lichess_user';
   static const String _keyChessComUser = 'chess_com_user';
-  static const String _keyLichessGames = 'lichess_games_cache';
-  static const String _keyChessComGames = 'chess_com_games_cache';
   static const int _historyLimit = 20;
+
+  // Cache keys are now user-scoped to prevent stale data on user switch
+  String _lichessGamesKey(String username) =>
+      'lichess_games_cache_${username.toLowerCase()}';
+  String _chessComGamesKey(String username) =>
+      'chess_com_games_cache_${username.toLowerCase()}';
 
   Future<void> addToHistory(PlayerData data) async {
     final prefs = await SharedPreferences.getInstance();
@@ -153,16 +157,21 @@ class StorageService {
 
   // --- GAME CACHE ---
   Future<void> saveCachedGames(
-      String platform, List<Map<String, dynamic>> games) async {
+      String platform, String username, List<Map<String, dynamic>> games) async {
     final prefs = await SharedPreferences.getInstance();
-    final key = platform == 'Lichess' ? _keyLichessGames : _keyChessComGames;
+    final key = platform == 'Lichess'
+        ? _lichessGamesKey(username)
+        : _chessComGamesKey(username);
     final jsonString = jsonEncode(games);
     await prefs.setString(key, jsonString);
   }
 
-  Future<List<Map<String, dynamic>>> getCachedGames(String platform) async {
+  Future<List<Map<String, dynamic>>> getCachedGames(
+      String platform, String username) async {
     final prefs = await SharedPreferences.getInstance();
-    final key = platform == 'Lichess' ? _keyLichessGames : _keyChessComGames;
+    final key = platform == 'Lichess'
+        ? _lichessGamesKey(username)
+        : _chessComGamesKey(username);
     final jsonString = prefs.getString(key);
     if (jsonString == null) return [];
 
@@ -172,6 +181,14 @@ class StorageService {
     } catch (e) {
       return [];
     }
+  }
+
+  Future<void> clearCachedGames(String platform, String username) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = platform == 'Lichess'
+        ? _lichessGamesKey(username)
+        : _chessComGamesKey(username);
+    await prefs.remove(key);
   }
 
   // --- GAME ANALYSIS CACHE ---

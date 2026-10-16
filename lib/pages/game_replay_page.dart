@@ -67,10 +67,10 @@ class _GameReplayPageState extends State<GameReplayPage> {
   final List<PieceDisplayState> _animatedPieces = [];
 
   // Puzzle State
-  List<String> _puzzleSolution = [];
+  final List<String> _puzzleSolution = [];
   int _currentPuzzleIndex = 0;
   bool _isPuzzleSolved = false;
-  bool _isPuzzleMode = false;
+  late bool _isPuzzleMode;
 
   final Map<int, Color> _moveColors = {};
 
@@ -285,10 +285,16 @@ class _GameReplayPageState extends State<GameReplayPage> {
       _clocks = widget.gameData['clocks'];
     }
 
-    if (widget.gameData['players']['white']['user']['name'] != null) {
-      final whiteUser = widget.gameData['players']['white']['user']['name'];
-      if (whiteUser != null) {
-        _isWhiteOrientation = whiteUser.toString().trim().toLowerCase() ==
+    _isPuzzleMode = widget.gameData['solution'] != null;
+    if (_isPuzzleMode) {
+      _puzzleSolution.clear();
+      _puzzleSolution.addAll(List<String>.from(widget.gameData['solution']));
+      _isWhiteOrientation = _chess.turn == chess_lib.Color.WHITE;
+    } else {
+      final whiteUserName =
+          widget.gameData['players']?['white']?['user']?['name'];
+      if (whiteUserName != null) {
+        _isWhiteOrientation = whiteUserName.toString().trim().toLowerCase() ==
             widget.currentUsername.trim().toLowerCase();
       }
     }
@@ -313,22 +319,6 @@ class _GameReplayPageState extends State<GameReplayPage> {
     // Support Start FEN (if not replayed)
     if (!usedReplay && widget.gameData['startFen'] != null) {
       _chess.load(widget.gameData['startFen']);
-    }
-
-    // Puzzle Solution
-    if (widget.gameData['solution'] != null) {
-      _puzzleSolution = List<String>.from(widget.gameData['solution']);
-      _isPuzzleMode = _puzzleSolution.isNotEmpty;
-      _currentPuzzleIndex = 0;
-      _isPuzzleSolved = false;
-    }
-
-    // Puzzle Solution
-    if (widget.gameData['solution'] != null) {
-      _puzzleSolution = List<String>.from(widget.gameData['solution']);
-      _isPuzzleMode = _puzzleSolution.isNotEmpty;
-      _currentPuzzleIndex = 0;
-      _isPuzzleSolved = false;
     }
 
     _initializeAnimatedPieces();
@@ -457,6 +447,8 @@ class _GameReplayPageState extends State<GameReplayPage> {
   void _nextMove() {
     if (_currentMoveIndex < _movesSan.length - 1) {
       setState(() {
+        _selectedSquare = null;
+        _legalMoves = [];
         final nextIdx = _currentMoveIndex + 1;
         final moveStr = _movesSan[nextIdx];
         _currentMoveIndex = nextIdx;
@@ -487,6 +479,8 @@ class _GameReplayPageState extends State<GameReplayPage> {
   void _prevMove() {
     if (_currentMoveIndex >= 0) {
       setState(() {
+        _selectedSquare = null;
+        _legalMoves = [];
         _currentMoveIndex--;
         String targetFen;
         if (_currentMoveIndex == -1) {
@@ -556,6 +550,17 @@ class _GameReplayPageState extends State<GameReplayPage> {
     final res = _chess.move(moveMap);
 
     if (res) {
+      if (!_isPuzzleMode) {
+        final newFen = _chess.fen;
+        _currentMoveIndex++;
+        if (_currentMoveIndex < _fens.length) {
+          _fens.removeRange(_currentMoveIndex, _fens.length);
+          _movesSan.removeRange(_currentMoveIndex, _movesSan.length);
+        }
+        _fens.add(newFen);
+        _movesSan.add("${moveMap['from']}${moveMap['to']}");
+      }
+      
       setState(() {
         _selectedSquare = null;
         _legalMoves = [];
@@ -632,7 +637,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
             content:
                 Text(AppLocalizations.of(context)!.translate('wrong_move')),
             backgroundColor: Colors.redAccent,
-            duration: Duration(milliseconds: 800)),
+            duration: const Duration(milliseconds: 800)),
       );
 
       // Undo after short delay
@@ -732,7 +737,18 @@ class _GameReplayPageState extends State<GameReplayPage> {
         }
       }
     }
-    if (targetIndex < 0) return "Start";
+    if (targetIndex < 0) {
+      if (_clocks.isNotEmpty) {
+        final val = _clocks.first;
+        if (val is int) {
+          final totalSeconds = val ~/ 100;
+          final min = totalSeconds ~/ 60;
+          final sec = totalSeconds % 60;
+          return "$min:${sec.toString().padLeft(2, '0')}";
+        }
+      }
+      return "-:-";
+    }
     if (targetIndex >= _clocks.length) return "0:00";
     final val = _clocks[targetIndex];
     if (val is int) {
@@ -1133,6 +1149,8 @@ class _GameReplayPageState extends State<GameReplayPage> {
                         currentMoveIndex: _currentMoveIndex,
                         onMoveSelected: (index) {
                           setState(() {
+                            _selectedSquare = null;
+                            _legalMoves = [];
                             // Clamp index
                             int target = index.clamp(0, _movesSan.length - 1);
                             _currentMoveIndex = target;
@@ -1208,8 +1226,8 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
     return SizedBox(
       width: 24,
-      height: MediaQuery.of(context).size.width -
-          32, // Match board height roughly (screenWidth - padding)
+      // Use available width minus padding (16 each side) and eval bar's own width (24) and gap (8)
+      height: MediaQuery.of(context).size.width - 32 - 24 - 8,
       child: Column(
         children: [
           Expanded(
@@ -1386,26 +1404,31 @@ class _GameReplayPageState extends State<GameReplayPage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                  color: isWhite ? Colors.white : Colors.black,
-                  border: Border.all(color: Colors.grey),
-                  borderRadius: BorderRadius.circular(4)),
-            ),
-            const SizedBox(width: 8),
-            Text(name,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16)),
-            const SizedBox(width: 8),
-            Text("($rating)",
-                style: const TextStyle(color: Colors.grey, fontSize: 14)),
-          ],
+        Expanded(
+          child: Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                    color: isWhite ? Colors.white : Colors.black,
+                    border: Border.all(color: Colors.grey),
+                    borderRadius: BorderRadius.circular(4)),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(name,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16)),
+              ),
+              const SizedBox(width: 8),
+              Text("($rating)",
+                  style: const TextStyle(color: Colors.grey, fontSize: 14)),
+            ],
+          ),
         ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

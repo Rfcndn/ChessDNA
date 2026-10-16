@@ -326,15 +326,19 @@ class PlayerDetailSheet extends StatelessWidget {
       onTap: () => _showRanking(context, title, sourceMap, (s) {
         // Use TITLE to determine which field to access.
         // This is robust against localization changes in 'valueLabel'.
-        if (title == AppLocalizations.of(context)!.translate('stat_gladiator'))
+        if (title == AppLocalizations.of(context)!.translate('stat_gladiator')) {
           return s.captureCount;
-        if (title == AppLocalizations.of(context)!.translate('stat_victim'))
+        }
+        if (title == AppLocalizations.of(context)!.translate('stat_victim')) {
           return s.victimCount;
-        if (title == AppLocalizations.of(context)!.translate('stat_marathoner'))
+        }
+        if (title == AppLocalizations.of(context)!.translate('stat_marathoner')) {
           return s.moveCount;
+        }
         if (title == AppLocalizations.of(context)!.translate('stat_assassin') ||
-            title == AppLocalizations.of(context)!.translate('stat_enemy'))
+            title == AppLocalizations.of(context)!.translate('stat_enemy')) {
           return s.checkmateCount;
+        }
         return 0;
       }, color, icon),
       child: Container(
@@ -388,7 +392,7 @@ class PlayerDetailSheet extends StatelessWidget {
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
             Text(
-              "Avg: ${perGame.toStringAsFixed(2)}",
+              "${AppLocalizations.of(context)!.translate('avg_prefix')}: ${perGame.toStringAsFixed(2)}",
               style: TextStyle(
                   color: color.withOpacity(0.8),
                   fontSize: 10,
@@ -422,8 +426,10 @@ class PlayerDetailSheet extends StatelessWidget {
       double valA = selector(a).toDouble();
       double valB = selector(b).toDouble();
 
-      // Normalize ONLY if NOT Top Moves
-      if (title != "TOP MOVES") {
+      // Disable normalization for Top Moves (uses localized title)
+      final topMovesTitle =
+          AppLocalizations.of(context)!.translate('stat_best_moves');
+      if (title != topMovesTitle) {
         valA /= (AnalysisStats.normFactors[a.pieceType] ?? 1);
         valB /= (AnalysisStats.normFactors[b.pieceType] ?? 1);
       }
@@ -463,8 +469,11 @@ class PlayerDetailSheet extends StatelessWidget {
                       // Normalization Logic
                       int normFactor =
                           AnalysisStats.normFactors[stat.pieceType] ?? 1;
-                      if (title == "TOP MOVES") {
-                        normFactor = 1; // Disable normalization for Top Moves
+                      // Disable normalization for Top Moves (uses localized title)
+                      final topMovesTitle =
+                          AppLocalizations.of(context)!.translate('stat_best_moves');
+                      if (title == topMovesTitle) {
+                        normFactor = 1;
                       }
                       final double normalizedVal = val / normFactor;
 
@@ -629,8 +638,9 @@ class PlayerDetailSheet extends StatelessWidget {
   }
 
   String _getTopOpening(BuildContext context, AnalysisStats stats) {
-    if (stats.openingStats.isEmpty)
+    if (stats.openingStats.isEmpty) {
       return AppLocalizations.of(context)!.translate('none');
+    }
     var sorted = stats.openingStats.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return sorted.first.key;

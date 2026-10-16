@@ -235,7 +235,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       builder: (ctx) {
         return Container(
           padding: const EdgeInsets.all(16),
-          height: 400,
+          height: MediaQuery.of(context).size.height * 0.6,
           child: Column(
             children: [
               Text(AppLocalizations.of(context)!.translate('saved_profiles'),
@@ -338,7 +338,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         // Chart
         if (_players.isNotEmpty)
           SizedBox(
-            height: 320,
+            height: MediaQuery.of(context).size.height * 0.35,
             child: AnalysisRadarChart(
               players: _players,
               showAbsolute: _showAbsolute,

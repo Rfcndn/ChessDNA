@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ChessComService {
@@ -164,7 +165,7 @@ class ChessComService {
       }
       return null;
     } catch (e) {
-      print("Chess.com Stats Error: $e");
+      if (kDebugMode) debugPrint("Chess.com Stats Error: $e");
       return null;
     }
   }

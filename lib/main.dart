@@ -12,7 +12,7 @@ import 'theme/app_theme.dart';
 import 'theme/app_colors.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
-import 'widgets/ai_coach_card.dart';
+
 import 'calculation.dart';
 import 'models/analysis_stats.dart';
 import 'package:flutter/foundation.dart';
@@ -93,7 +93,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
   Map<String, dynamic>? _lichessStats;
   Map<String, dynamic>? _chessComStats;
   Map<String, dynamic>? _dailyPuzzle;
-  CoachInsight? _coachInsight;
   List<Map<String, dynamic>> _lastGamesLichess = [];
   List<Map<String, dynamic>> _lastGamesChessCom = [];
 
@@ -136,38 +135,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
 
     // Auto-Sync
     _syncGames();
-
-    // Initial Insight
-    _calculateCoachInsight();
-  }
-
-  Future<void> _calculateCoachInsight() async {
-    List<Map<String, dynamic>> allGames = [];
-    String? targetUser;
-
-    if (_lichessUser != null && _lastGamesLichess.isNotEmpty) {
-      allGames = _lastGamesLichess;
-      targetUser = _lichessUser;
-    } else if (_chessComUser != null && _lastGamesChessCom.isNotEmpty) {
-      allGames = _lastGamesChessCom;
-      targetUser = _chessComUser;
-    }
-
-    if (allGames.isEmpty || targetUser == null) return;
-
-    try {
-      final processed = _calculation.processGames(allGames, targetUser);
-      // Ensure we only use analysed games for Lichess if possible,
-      // but processGames handles filtering internally too.
-      final result = await compute(ChessValueCalculator.calculate, processed);
-      if (mounted) {
-        setState(() {
-          _coachInsight = result.coachInsight;
-        });
-      }
-    } catch (e) {
-      debugPrint("Coach calculation error: $e");
-    }
   }
 
   Future<void> _syncGames() async {
@@ -191,7 +158,7 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
             }
           });
 
-          await _storageService.saveCachedGames('Lichess', _lastGamesLichess);
+          await _storageService.saveCachedGames('Lichess', _lichessUser!, _lastGamesLichess);
           _updateLatestGame(_lastGamesLichess, "Lichess");
 
           if (mounted) {
@@ -202,7 +169,7 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
           }
         }
       } catch (e) {
-        debugPrint("Lichess sync error: $e");
+        if (kDebugMode) debugPrint("Lichess sync error: $e");
       }
     }
 
@@ -227,7 +194,7 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
           });
 
           await _storageService.saveCachedGames(
-              'Chess.com', _lastGamesChessCom);
+              'Chess.com', _chessComUser!, _lastGamesChessCom);
           _updateLatestGame(_lastGamesChessCom, "Chess.com");
 
           if (mounted) {
@@ -238,14 +205,13 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
           }
         }
       } catch (e) {
-        debugPrint("Chess.com sync error: $e");
+        if (kDebugMode) debugPrint("Chess.com sync error: $e");
       }
     }
   }
 
   Future<void> _connectLichess(String username, {bool useCache = false}) async {
     setState(() {
-      _isLichessLoading = true;
       _isLichessLoading = true;
     });
 
@@ -263,14 +229,14 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
       List<Map<String, dynamic>> rawGames = [];
 
       if (useCache) {
-        rawGames = await _storageService.getCachedGames('Lichess');
+        rawGames = await _storageService.getCachedGames('Lichess', username);
       }
 
       if (rawGames.isEmpty || !useCache) {
         rawGames = await _service.fetchGamesForAnalysis(
             username: username, count: 100);
         if (rawGames.isNotEmpty) {
-          await _storageService.saveCachedGames('Lichess', rawGames);
+          await _storageService.saveCachedGames('Lichess', username, rawGames);
         }
       }
 
@@ -279,7 +245,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
         setState(() {
           _lastGamesLichess = rawGames;
         });
-        _calculateCoachInsight();
       }
     } catch (e) {
       if (!useCache && mounted) {
@@ -297,7 +262,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
       {bool useCache = false}) async {
     setState(() {
       _isChessComLoading = true;
-      _isChessComLoading = true;
     });
 
     try {
@@ -313,14 +277,14 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
       List<Map<String, dynamic>> rawGames = [];
 
       if (useCache) {
-        rawGames = await _storageService.getCachedGames('Chess.com');
+        rawGames = await _storageService.getCachedGames('Chess.com', username);
       }
 
       if (rawGames.isEmpty || !useCache) {
         rawGames =
             await _chessComService.fetchGames(username: username, count: 100);
         if (rawGames.isNotEmpty) {
-          await _storageService.saveCachedGames('Chess.com', rawGames);
+          await _storageService.saveCachedGames('Chess.com', username, rawGames);
         }
       }
 
@@ -329,7 +293,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
         setState(() {
           _lastGamesChessCom = rawGames;
         });
-        _calculateCoachInsight();
       }
     } catch (e) {
       if (!useCache) _showError("Chess.com Hatası: $e");
@@ -414,6 +377,9 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
   }
 
   Future<void> _disconnectProfile(String platform) async {
+    final userToDisconnect =
+        platform == "Lichess" ? _lichessUser : _chessComUser;
+
     setState(() {
       if (platform == "Lichess") {
         _lichessUser = null;
@@ -426,21 +392,21 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
         _lastGamesChessCom = [];
         _storageService.clearChessComProfile();
       }
+      // Reset latest game immediately on disconnect
+      _latestGame = null;
+      _latestGameSource = null;
     });
 
-    // Clear latest game if it belongs to the disconnected platform
-    if (_latestGameSource == platform) {
-      setState(() {
-        _latestGame = null;
-        _latestGameSource = null;
-      });
+    // Clear the game cache for the disconnected user
+    if (userToDisconnect != null) {
+      await _storageService.clearCachedGames(platform, userToDisconnect);
+    }
 
-      // Try to fallback to the other platform's latest game if available
-      if (platform == "Lichess" && _lastGamesChessCom.isNotEmpty) {
-        _updateLatestGame(_lastGamesChessCom, "Chess.com");
-      } else if (platform == "Chess.com" && _lastGamesLichess.isNotEmpty) {
-        _updateLatestGame(_lastGamesLichess, "Lichess");
-      }
+    // Try to fallback to the other platform's latest game if available
+    if (platform == "Lichess" && _lastGamesChessCom.isNotEmpty) {
+      _updateLatestGame(_lastGamesChessCom, "Chess.com");
+    } else if (platform == "Chess.com" && _lastGamesLichess.isNotEmpty) {
+      _updateLatestGame(_lastGamesLichess, "Lichess");
     }
 
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -545,11 +511,7 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
 
           const SizedBox(height: 30),
 
-          // 1.5 AI COACH SECTION
-          if (_coachInsight != null) ...[
-            AICoachCard(insight: _coachInsight!),
-            const SizedBox(height: 30),
-          ],
+
 
           // 2. LATEST GAME SECTION
           if (_latestGame != null) ...[
@@ -590,6 +552,8 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
   Widget _buildActivityChart() {
     // Merge dates from both sources
     final Map<int, int> activity = {};
+    final Map<int, int> playtime = {}; // store total seconds
+    
     // Helper to add
     void process(List<Map<String, dynamic>> games) {
       for (var g in games) {
@@ -603,6 +567,22 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
         final day =
             DateTime(date.year, date.month, date.day).millisecondsSinceEpoch;
         activity[day] = (activity[day] ?? 0) + 1;
+        
+        int estimatedSec = 0;
+        final speed = g['speed'] ?? g['time_class'] ?? 'unknown';
+        if (speed == 'bullet') {
+          estimatedSec = 120; // 2 mins total
+        } else if (speed == 'blitz') {
+          estimatedSec = 300; // 5 mins
+        } else if (speed == 'rapid') {
+          estimatedSec = 900; // 15 mins
+        } else if (speed == 'classical') {
+          estimatedSec = 1800; // 30 mins
+        } else {
+          estimatedSec = 300;
+        }
+        
+        playtime[day] = (playtime[day] ?? 0) + estimatedSec;
       }
     }
 
@@ -628,23 +608,33 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
       final color = count > 0 ? AppColors.primary : Colors.white10;
       final dayName = _getDayName(d.weekday);
 
-      bars.add(Column(
-        children: [
-          Container(
-            width: 24,
-            height: 60,
-            alignment: Alignment.bottomCenter,
-            child: Container(
-              width: 12,
-              height: h,
-              decoration: BoxDecoration(
-                  color: color, borderRadius: BorderRadius.circular(4)),
+      final sec = playtime[ts] ?? 0;
+      final mins = sec ~/ 60;
+      final hours = mins ~/ 60;
+      final timeStr = hours > 0 ? "$hours sa ${mins % 60} dk" : "$mins dk";
+
+      bars.add(Tooltip(
+        message: "$count Oyun\n$timeStr",
+        triggerMode: TooltipTriggerMode.tap,
+        preferBelow: false,
+        child: Column(
+          children: [
+            Container(
+              width: 24,
+              height: 60,
+              alignment: Alignment.bottomCenter,
+              child: Container(
+                width: 12,
+                height: h,
+                decoration: BoxDecoration(
+                    color: color, borderRadius: BorderRadius.circular(4)),
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(dayName,
-              style: const TextStyle(color: Colors.grey, fontSize: 10))
-        ],
+            const SizedBox(height: 4),
+            Text(dayName,
+                style: const TextStyle(color: Colors.grey, fontSize: 10))
+          ],
+        ),
       ));
     }
 
@@ -673,7 +663,10 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
     final game = _dailyPuzzle!['game'];
     final id = puzzle['id'];
     final rating = puzzle['rating'];
-    final themes = (puzzle['themes'] as List?)?.take(2).join(", ") ?? "";
+    final themes = (puzzle['themes'] as List?)?.take(2).map((t) {
+      String s = t.toString().replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}');
+      return s.isNotEmpty ? '${s[0].toUpperCase()}${s.substring(1)}' : '';
+    }).join(", ") ?? "";
     final fen = game['fen'];
 
     return Container(
@@ -792,16 +785,9 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
             Row(
               children: [
                 if (title == "Lichess")
-                  Image.network(
-                    'https://raw.githubusercontent.com/lichess-org/lila/master/public/images/favicon-32-w.png',
-                    width: 24,
-                    height: 24,
-                    color: isConnected ? null : Colors.grey,
-                    errorBuilder: (_, __, ___) =>
-                        Icon(Icons.nights_stay, color: displayColor, size: 24),
-                  )
+                  ColorFiltered(colorFilter: ColorFilter.mode(isConnected ? Colors.white : Colors.grey, BlendMode.srcIn), child: const Text("♞", style: TextStyle(fontSize: 24, height: 1.0)))
                 else
-                  Icon(Icons.extension, color: displayColor, size: 24),
+                  ColorFiltered(colorFilter: ColorFilter.mode(displayColor, BlendMode.srcIn), child: const Text("♟", style: TextStyle(fontSize: 24, height: 1.0))),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(

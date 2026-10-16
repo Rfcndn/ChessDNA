@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class LichessService {
@@ -76,7 +77,7 @@ class LichessService {
         final Map<String, dynamic> rawGame = jsonDecode(line);
         games.add(rawGame);
       } catch (e) {
-        print("Satır parse hatası: $e"); // Bozuk veriyi atla
+        if (kDebugMode) debugPrint("Satır parse hatası: $e"); // Bozuk veriyi atla
       }
     }
     return games;
@@ -92,7 +93,7 @@ class LichessService {
       }
       return null;
     } catch (e) {
-      print("Lichess Profil Hatası: $e");
+      if (kDebugMode) debugPrint("Lichess Profil Hatası: $e");
       return null;
     }
   }
@@ -107,7 +108,7 @@ class LichessService {
       }
       return null;
     } catch (e) {
-      print("Puzzle Hatası: $e");
+      if (kDebugMode) debugPrint("Puzzle Hatası: $e");
       return null;
     }
   }
