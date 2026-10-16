@@ -1,5 +1,5 @@
-name: my_flutter_app
-description: A new Flutter project.
+name: chessdna
+description: "Chess playstyle DNA: per-piece strength, grandmaster style matching and unified Lichess + Chess.com games."
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -25,7 +25,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^2.0.0
+  flutter_lints: ^6.0.0
   flutter_launcher_icons: "^0.13.1"
 
 flutter_launcher_icons:

@@ -1392,7 +1392,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
                     child: _getPieceWidgetByType(
                         p.type, p.isWhite, squareSize * 0.85)),
               );
-            }).toList(),
+            }),
           ],
         );
       }),

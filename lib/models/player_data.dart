@@ -27,7 +27,7 @@ class PlayerData {
     return {
       'username': username,
       'strengthData': strengthData.toJson(),
-      'color': color.value, // Save Color as int
+      'color': color.toARGB32(), // Save Color as int
       'timestamp': timestamp.toIso8601String(),
       'gameCount': gameCount,
       'displayName': displayName,

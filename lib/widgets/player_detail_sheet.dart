@@ -236,9 +236,9 @@ class PlayerDetailSheet extends StatelessWidget {
     Widget card = Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
+        color: Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,7 +262,7 @@ class PlayerDetailSheet extends StatelessWidget {
           ),
           Text(subtitle,
               style: TextStyle(
-                  color: Colors.white.withOpacity(0.5), fontSize: 10)),
+                  color: Colors.white.withValues(alpha: 0.5), fontSize: 10)),
           const Spacer(),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -279,7 +279,7 @@ class PlayerDetailSheet extends StatelessWidget {
           Text(
             footerText,
             style: TextStyle(
-                color: color.withOpacity(0.8),
+                color: color.withValues(alpha: 0.8),
                 fontSize: 10,
                 fontWeight: FontWeight.bold),
           ),
@@ -344,9 +344,9 @@ class PlayerDetailSheet extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.05),
+          color: Colors.white.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withOpacity(0.3)),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -368,12 +368,12 @@ class PlayerDetailSheet extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                Icon(Icons.list, color: color.withOpacity(0.5), size: 16),
+                Icon(Icons.list, color: color.withValues(alpha: 0.5), size: 16),
               ],
             ),
             Text(subtitle,
                 style: TextStyle(
-                    color: Colors.white.withOpacity(0.5), fontSize: 10)),
+                    color: Colors.white.withValues(alpha: 0.5), fontSize: 10)),
             const Spacer(),
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -394,7 +394,7 @@ class PlayerDetailSheet extends StatelessWidget {
             Text(
               "${AppLocalizations.of(context)!.translate('avg_prefix')}: ${perGame.toStringAsFixed(2)}",
               style: TextStyle(
-                  color: color.withOpacity(0.8),
+                  color: color.withValues(alpha: 0.8),
                   fontSize: 10,
                   fontWeight: FontWeight.bold),
             ),
@@ -544,7 +544,7 @@ class PlayerDetailSheet extends StatelessWidget {
 
                       return ExpansionTile(
                         leading: CircleAvatar(
-                          backgroundColor: color.withOpacity(0.2),
+                          backgroundColor: color.withValues(alpha: 0.2),
                           child: Text(
                             _getPieceIcon(stat.pieceType),
                             style: TextStyle(color: color, fontSize: 24),
@@ -555,7 +555,7 @@ class PlayerDetailSheet extends StatelessWidget {
                         subtitle: Text(
                           topMoveText,
                           style: TextStyle(
-                              color: Colors.white.withOpacity(0.3),
+                              color: Colors.white.withValues(alpha: 0.3),
                               fontSize: 11),
                         ),
                         trailing: Column(
@@ -579,7 +579,7 @@ class PlayerDetailSheet extends StatelessWidget {
                                 Text(
                                   "($val)", // Raw count
                                   style: TextStyle(
-                                      color: Colors.white.withOpacity(0.5),
+                                      color: Colors.white.withValues(alpha: 0.5),
                                       fontSize: 12),
                                 ),
                               ],
@@ -587,7 +587,7 @@ class PlayerDetailSheet extends StatelessWidget {
                             Text(
                               detailText,
                               style: TextStyle(
-                                  color: Colors.white.withOpacity(0.5),
+                                  color: Colors.white.withValues(alpha: 0.5),
                                   fontSize: 10),
                             ),
                           ],
@@ -716,7 +716,7 @@ class PlayerDetailSheet extends StatelessWidget {
                 return Container(
                   decoration: BoxDecoration(
                     color: Colors.white, // Completely white squares
-                    border: Border.all(color: Colors.grey.withOpacity(0.2)),
+                    border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                   ),
                   child: Container(
                     color: heatColor,

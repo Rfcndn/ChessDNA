@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_flutter_app/calculation.dart';
-import 'package:my_flutter_app/models/analysis_stats.dart';
+import 'package:chessdna/calculation.dart';
+import 'package:chessdna/models/analysis_stats.dart';
 
 void main() {
   test('Calculate processes game properly and updates moveCounts', () {

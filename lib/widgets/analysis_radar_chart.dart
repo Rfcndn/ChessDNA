@@ -57,7 +57,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
             // Oyuncular
             ...widget.players
                 .map((p) => _buildLegendItem(p.name, p.color))
-                .toList(),
+                ,
           ],
         ),
         const SizedBox(height: 10),
@@ -121,7 +121,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                               .normalizedStandardValues
                               .map((e) => RadarEntry(value: e))
                               .toList(),
-                          borderColor: _standardColor.withOpacity(0.5),
+                          borderColor: _standardColor.withValues(alpha: 0.5),
                           fillColor: Colors.transparent,
                           borderWidth: 2,
                           entryRadius: 0,
@@ -137,15 +137,15 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                                 .map((e) => RadarEntry(value: e))
                                 .toList(),
                             borderColor: player.color,
-                            fillColor: player.color.withOpacity(0.2),
+                            fillColor: player.color.withValues(alpha: 0.2),
                             borderWidth: 2.5,
                             entryRadius: 3,
                           );
-                        }).toList(),
+                        }),
                       ],
                     ),
-                    swapAnimationDuration: const Duration(milliseconds: 400),
-                    swapAnimationCurve: Curves.easeInOut,
+                    duration: const Duration(milliseconds: 400),
+                    curve: Curves.easeInOut,
                   ),
                 ),
               ),
@@ -222,7 +222,6 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
     // PieceStrengthData.axisTitles usually has English keys like 'pawn', 'knight' etc.
     // If they are hardcoded Turkish/English mixed, we should map them using index.
     // Assuming axis order: Pawn, Knight, Bishop, Rook, Queen, King
-    final keys = ['piece_p', 'piece_n', 'piece_b', 'piece_r', 'piece_q'];
     // Wait, PieceStrengthData defines 5 axes usually? Or 6?
     // Let's check PieceStrengthData.axisTitles length.
     // Usually Pawn, Knight, Bishop, Rook, Queen. King strength is rarely measured in point per se?

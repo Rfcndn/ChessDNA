@@ -13,8 +13,6 @@ import 'theme/app_colors.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
 
-import 'calculation.dart';
-import 'models/analysis_stats.dart';
 import 'package:flutter/foundation.dart';
 
 void main() {
@@ -30,7 +28,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Chess Analysis',
+      title: 'ChessDNA',
       theme: AppTheme.darkTheme,
       home: const AnalysisHomePage(),
       supportedLocales: const [
@@ -99,7 +97,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
   // Service & Calculator
   final LichessService _service = LichessService();
   final ChessComService _chessComService = ChessComService();
-  final ChessCalculation _calculation = ChessCalculation();
 
   // Navigation
   int _selectedIndex = 0; // 0: Radar Analysis, 1: Game Replay

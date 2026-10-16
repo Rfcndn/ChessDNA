@@ -14,7 +14,7 @@ class AppLocalizations {
 
   static final Map<String, Map<String, String>> _localizedValues = {
     'en': {
-      'app_title': 'Chess Analysis',
+      'app_title': 'ChessDNA',
       'dashboard': 'Dashboard',
       'analysis': 'Analysis & Compare',
       'games': 'Games',
@@ -147,7 +147,7 @@ class AppLocalizations {
       'fetching_games': 'Fetching games...',
     },
     'tr': {
-      'app_title': 'Satranç Analiz',
+      'app_title': 'ChessDNA',
       'dashboard': 'Panel',
       'analysis': 'Analiz & Kıyaslama',
       'games': 'Oyunlar',

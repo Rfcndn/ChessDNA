@@ -212,7 +212,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   }
 
   Color _getAvailableColor() {
-    final usedColors = _players.map((p) => p.color.value).toSet();
+    final usedColors = _players.map((p) => p.color.toARGB32()).toSet();
     final candidates = [
       Colors.cyanAccent,
       Colors.purpleAccent,
@@ -223,7 +223,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     ];
 
     for (var c in candidates) {
-      if (!usedColors.contains(c.value)) return c;
+      if (!usedColors.contains(c.toARGB32())) return c;
     }
     return Colors.white;
   }
