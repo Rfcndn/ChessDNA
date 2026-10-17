@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../l10n/app_localizations.dart';
 import '../models/analysis_stats.dart';
 import '../theme/app_colors.dart';
 
@@ -18,6 +19,7 @@ class AICoachCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -53,9 +55,9 @@ class AICoachCard extends StatelessWidget {
                 const Icon(Icons.psychology,
                     color: AppColors.primary, size: 28),
                 const SizedBox(width: 12),
-                const Text(
-                  'AI Koç Tavsiyesi',
-                  style: TextStyle(
+                Text(
+                  l10n.translate('coach_title'),
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -68,7 +70,7 @@ class AICoachCard extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              insight.message,
+              l10n.translate(insight.messageKey),
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.9),
                 fontSize: 15,
@@ -81,9 +83,9 @@ class AICoachCard extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: _launchPuzzle,
                 icon: const Icon(Icons.extension, size: 18),
-                label: const Text(
-                  'Bulmaca İle Geliş',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                label: Text(
+                  l10n.translate('coach_puzzle_button'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,

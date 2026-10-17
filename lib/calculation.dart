@@ -1,90 +1,116 @@
+import 'dart:math' as math;
+
 import 'package:chess/chess.dart' as chess_lib;
 import 'models/analysis_stats.dart';
 
+/// Lichess-style conversions between engine evaluations and win chances.
+class WinChance {
+  /// Lichess caps centipawn evaluations at ±1000 before converting.
+  static const int cpCeiling = 1000;
+
+  /// Win percentage (0-100) for white given a centipawn eval from white's
+  /// perspective. Same formula Lichess uses for its accuracy metric.
+  static double fromCp(int cp) {
+    final clamped = cp.clamp(-cpCeiling, cpCeiling);
+    return 50 + 50 * (2 / (1 + math.exp(-0.00368208 * clamped)) - 1);
+  }
+
+  /// Win percentage for white given a lichess analysis node, or null if the
+  /// node carries no evaluation.
+  static double? fromNode(dynamic node) {
+    if (node is! Map) return null;
+    final mate = node['mate'];
+    if (mate is int) return fromCp(mate > 0 ? cpCeiling : -cpCeiling);
+    final cp = node['eval'];
+    if (cp is int) return fromCp(cp);
+    return null;
+  }
+
+  /// Lichess move accuracy (0-100) from the drop in the mover's win chance.
+  static double moveAccuracy(double winBefore, double winAfter) {
+    final drop = math.max(0.0, winBefore - winAfter);
+    final acc = 103.1668 * math.exp(-0.04354 * drop) - 3.1669;
+    return acc.clamp(0.0, 100.0);
+  }
+}
+
+/// Splits a SAN move list (with or without move numbers, comments, NAGs and
+/// results) into bare SAN tokens.
+List<String> sanTokens(String pgn) {
+  final stripped = pgn
+      .replaceAll(RegExp(r'\{[^}]*\}'), ' ')
+      .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+      .replaceAll(RegExp(r'\$\d+'), ' ');
+  final tokens = <String>[];
+  for (var token in stripped.split(RegExp(r'\s+'))) {
+    // "12." / "12..." on their own, or glued to the move as in "12.Nf3".
+    token = token.replaceFirst(RegExp(r'^\d+\.+'), '');
+    token = token.replaceAll(RegExp(r'[!?]+$'), '');
+    if (token.isEmpty) continue;
+    if (token == '1-0' || token == '0-1' || token == '1/2-1/2' || token == '*') {
+      continue;
+    }
+    tokens.add(token);
+  }
+  return tokens;
+}
+
 class ChessCalculation {
-  /// Ham Lichess oyun verilerini işleyip analiz için anlamlı hale getirir.
+  /// Turns raw Lichess/Chess.com game JSON into the compact per-game shape the
+  /// calculator works with. Games that cannot be read are skipped.
   List<Map<String, dynamic>> processGames(
       List<Map<String, dynamic>> rawGames, String targetUser) {
-    final List<Map<String, dynamic>> processedGames = [];
-
+    final processedGames = <Map<String, dynamic>>[];
     for (final game in rawGames) {
-      // Analiz olsun veya olmasın, oyun verisini al
       final processed = _extractCrucialMetrics(game, targetUser);
-      if (processed != null) {
-        processedGames.add(processed);
-      }
+      if (processed != null) processedGames.add(processed);
     }
-
-    if (processedGames.isEmpty) {
-      throw Exception("Hiçbir oyun verisi işlenemedi.");
-    }
-
     return processedGames;
   }
 
-  /// Algoritman için gerekli olan verileri ayıklar ve temizler.
   Map<String, dynamic>? _extractCrucialMetrics(
       Map<String, dynamic> game, String targetUser) {
     try {
-      final whitePlayer = game['players']['white']['user']['name'] ?? 'Anon';
-      final isWhite = whitePlayer.toLowerCase() == targetUser.toLowerCase();
+      final white = game['players']?['white']?['user'];
+      final whiteName = (white?['name'] ?? white?['id'] ?? '').toString();
+      final isWhite = whiteName.toLowerCase() == targetUser.toLowerCase();
       final myColor = isWhite ? 'white' : 'black';
-      final winner = game['winner'];
-      bool didWin = winner == myColor;
-      final moves = game['moves'] ?? "";
+      final didWin = game['winner'] == myColor;
       final analysis = game['analysis'];
 
-      List<int> myAcplList = [];
+      // accuracies[k] = accuracy of the player's k-th move, null when the
+      // engine evaluation needed to judge it is missing.
+      final List<double?> accuracies = [];
       int? minPlayerEval;
 
-      if (analysis != null && analysis is List) {
-        int prevEval = 15;
-
+      if (analysis is List) {
+        // analysis[i] is the evaluation after ply i; the start position is
+        // roughly +15cp for white.
+        double? prevWin = WinChance.fromCp(15);
         for (int i = 0; i < analysis.length; i++) {
           final node = analysis[i];
-          if (node == null) continue;
+          final whiteMoved = i.isEven;
+          final isMyMove = whiteMoved == isWhite;
+          final win = WinChance.fromNode(node);
 
-          // 1. Eval Handling
-          int currentEval = prevEval;
-          if (node['eval'] != null) {
-            currentEval = node['eval'];
-          } else if (node['mate'] != null) {
-            int mateVal = node['mate'];
-            currentEval = mateVal > 0 ? 9999 : -9999;
-          }
-
-          // 2. Move Ownership
-          bool isWhiteMoved = (i % 2 == 0);
-          bool isMyMove =
-              (isWhite && isWhiteMoved) || (!isWhite && !isWhiteMoved);
-
-          // 3. ACPL Calculation
-          int moveAcpl = 0;
-          if (node['acpl'] != null) {
-            moveAcpl = node['acpl'];
-          } else {
-            if (isWhiteMoved) {
-              int diff = prevEval - currentEval;
-              moveAcpl = diff > 0 ? diff : 0;
-            } else {
-              int diff = currentEval - prevEval;
-              moveAcpl = diff > 0 ? diff : 0;
-            }
-          }
-
-          if (moveAcpl > 1000) {
-            moveAcpl = 500;
-          }
-
-          // 4. Populate List
           if (isMyMove) {
-            myAcplList.add(moveAcpl);
-            int myPerspectiveEval = isWhite ? currentEval : -currentEval;
-            if (minPlayerEval == null || myPerspectiveEval < minPlayerEval) {
-              minPlayerEval = myPerspectiveEval;
+            if (prevWin != null && win != null) {
+              final before = isWhite ? prevWin : 100 - prevWin;
+              final after = isWhite ? win : 100 - win;
+              accuracies.add(WinChance.moveAccuracy(before, after));
+            } else {
+              accuracies.add(null);
+            }
+
+            final cp = _nodeCp(node);
+            if (cp != null) {
+              final mine = isWhite ? cp : -cp;
+              if (minPlayerEval == null || mine < minPlayerEval) {
+                minPlayerEval = mine;
+              }
             }
           }
-          prevEval = currentEval;
+          prevWin = win;
         }
       }
 
@@ -92,430 +118,341 @@ class ChessCalculation {
         'id': game['id'],
         'isWhite': isWhite,
         'didWin': didWin,
-        'moves': moves,
-        'acpl': myAcplList,
+        'moves': game['moves'] ?? '',
+        'accuracies': accuracies,
         'minPlayerEval': minPlayerEval,
         'opening': game['opening']?['name'] ?? 'Unknown',
         'status': game['status'] ?? 'unknown',
       };
-    } catch (e) {
+    } catch (_) {
       return null;
     }
   }
+
+  static int? _nodeCp(dynamic node) {
+    if (node is! Map) return null;
+    final mate = node['mate'];
+    if (mate is int) return mate > 0 ? 10000 : -10000;
+    final cp = node['eval'];
+    return cp is int ? cp : null;
+  }
 }
 
-/// A dedicated data structure to hold transient analysis data per piece type.
-class _PieceStat {
-  int moveCount = 0;
-  int totalAcpl = 0;
-  int survivalCount = 0;
-  final double baseValue;
+/// Game phase of the position a move was played from.
+enum GamePhase { opening, middlegame, endgame }
 
-  _PieceStat(this.baseValue);
+/// Per-piece sums of move accuracy, split by phase so they can be
+/// re-weighted against the player's own phase averages after aggregation.
+class AccuracySums {
+  final List<double> sum = List.filled(GamePhase.values.length, 0.0);
+  final List<int> count = List.filled(GamePhase.values.length, 0);
 
-  double get averageAcpl => moveCount == 0 ? 0.0 : totalAcpl / moveCount;
+  void add(GamePhase phase, double accuracy) {
+    sum[phase.index] += accuracy;
+    count[phase.index]++;
+  }
+
+  void merge(AccuracySums other) {
+    for (int i = 0; i < sum.length; i++) {
+      sum[i] += other.sum[i];
+      count[i] += other.count[i];
+    }
+  }
+
+  int get total => count.fold(0, (a, b) => a + b);
+}
+
+/// Everything learned from a single game. Results from many games are combined
+/// with [ChessValueCalculator.aggregate].
+class GameDnaResult {
+  final AnalysisStats stats = AnalysisStats.empty();
+
+  /// Accuracy sums per piece type ('p','n','b','r','q','k').
+  final Map<String, AccuracySums> accuracy = {
+    for (final p in ['p', 'n', 'b', 'r', 'q', 'k']) p: AccuracySums(),
+  };
+
+  bool didWin = false;
+
+  /// True when a move could not be replayed; accuracy after that point was
+  /// discarded instead of being attributed to the wrong pieces.
+  bool partial = false;
 }
 
 class ChessValueCalculator {
-  // Standard Piece Counts for the "Army Sum" (8P, 2N, 2B, 2R, 1Q)
-  static const Map<String, int> _standardArmyCounts = {
-    'p': 8,
-    'n': 2,
-    'b': 2,
-    'r': 2,
-    'q': 1
+  static const Map<String, double> baseValues = {
+    'p': 1.0,
+    'n': 3.0,
+    'b': 3.0,
+    'r': 5.0,
+    'q': 9.0,
   };
 
-  /// The entry point for calculation.
+  /// Pieces with fewer evaluated moves than this are reported as low-sample
+  /// and keep their standard value.
+  static const int minSamples = 30;
+
+  /// Accuracy of a typical online club player, used as the reference point
+  /// for absolute values.
+  static const double referenceAccuracy = 80.0;
+
+  static const Map<String, String> _puzzleThemes = {
+    'p': 'pawnEndgame',
+    'n': 'knightEndgame',
+    'b': 'bishopEndgame',
+    'r': 'rookEndgame',
+    'q': 'queenEndgame',
+  };
+
+  /// Entry point used with `compute`.
   static CalculationResult calculate(List<Map<String, dynamic>> games) {
-    if (games.isEmpty) {
-      return CalculationResult(
-          _defaultValues(), _defaultValues(), AnalysisStats.empty());
-    }
-
-    // 1. Initialize Stats Containers
-    final Map<String, _PieceStat> stats = {
-      'p': _PieceStat(1.0),
-      'n': _PieceStat(3.0),
-      'b': _PieceStat(3.0),
-      'r': _PieceStat(5.0),
-      'q': _PieceStat(9.0),
-    };
-
-    final AnalysisStats funStats = AnalysisStats.empty();
-
-    // --- USER FIX: Explicit Initialization ---
-    // Ensure all piece types exist in the map to prevent missing keys
-    for (var type in ['p', 'n', 'b', 'r', 'q', 'k']) {
-      // PieceStatDetail uses positional argument for pieceType
-      funStats.pieceStats[type] = PieceStatDetail(type);
-    }
-    // -----------------------------------------
-
-    int totalWins = 0;
-
-    // 2. Iterate Games
-    for (final gameData in games) {
-      final String pgn = gameData['moves'] ?? '';
-      final List<dynamic> acplRaw = gameData['acpl'] ?? [];
-      final List<int> acplList = acplRaw.cast<int>();
-
-      final bool isWhite = gameData['isWhite'] ?? true;
-      final bool didWin = gameData['didWin'] ?? false;
-
-      final String opening = gameData['opening'];
-      if (opening.isNotEmpty && opening != 'Unknown') {
-        funStats.openingStats[opening] =
-            (funStats.openingStats[opening] ?? 0) + 1;
-      }
-
-      final int? minEval = gameData['minPlayerEval'];
-      if (didWin && minEval != null && minEval < -200) {
-        funStats.comebackWins++;
-      }
-
-      if (didWin) totalWins++;
-
-      final chess = chess_lib.Chess();
-
-      // --- USER'S EXACT CLEANING LOGIC ---
-      final movesList = pgn
-          .replaceAll(RegExp(r'\d+\.'), '')
-          .replaceAll(RegExp(r'\{[^}]*\}'), '') // Keeping safety for comments
-          .split(RegExp(r'\s+'))
-          .where((m) => m.isNotEmpty)
-          .toList();
-
-      int playerMoveIndex = 0;
-
-      for (final moveSan in movesList) {
-        final turn = chess.turn;
-        final bool isPlayerMove =
-            (turn == (isWhite ? chess_lib.Color.WHITE : chess_lib.Color.BLACK));
-
-        Map<String, int>? myPiecesBefore;
-        if (!isPlayerMove) {
-          myPiecesBefore = _countPieces(chess.board,
-              isWhite ? chess_lib.Color.WHITE : chess_lib.Color.BLACK);
-        }
-
-        try {
-          if (chess.move(moveSan)) {
-            // Move successful
-
-            // --- USER'S EXACT PIECE TYPE LOGIC ---
-            String pieceType = 'p';
-            String cleanSan = moveSan.replaceAll('+', '').replaceAll('#', '');
-            if (cleanSan.startsWith('N')) {
-              pieceType = 'n';
-            } else if (cleanSan.startsWith('B')) {
-              pieceType = 'b';
-            } else if (cleanSan.startsWith('R')) {
-              pieceType = 'r';
-            } else if (cleanSan.startsWith('Q')) {
-              pieceType = 'q';
-            } else if (cleanSan.startsWith('K') || cleanSan.startsWith('O')) {
-              pieceType = 'k';
-            } else {
-              pieceType = 'p';
-            }
-
-            bool isCapture = moveSan.contains('x');
-            bool isCheckmate = chess.in_checkmate;
-
-            if (isPlayerMove) {
-              // --- IT IS MY MOVE ---
-
-              // 1. Update Stats for the Moving Piece
-              if (funStats.pieceStats.containsKey(pieceType)) {
-                var ps = funStats.pieceStats[pieceType]!;
-
-                // Move Count
-                ps.moveCount++;
-
-                // Top Moves
-                ps.topMoves[cleanSan] = (ps.topMoves[cleanSan] ?? 0) + 1;
-
-                // Captures
-                if (isCapture) ps.captureCount++;
-
-                // Mates
-                if (isCheckmate) ps.checkmateCount++;
-              }
-
-              // 2. Heatmap: Update square frequency based on TIME SPENT (Occupation)
-              List<dynamic> currentBoard = chess.board;
-              for (int i = 0; i < currentBoard.length; i++) {
-                // Check if 0x88 board
-                if (currentBoard.length == 128 && (i & 0x88) != 0) continue;
-
-                final piece = currentBoard[i];
-                if (piece != null &&
-                    piece.color ==
-                        (isWhite
-                            ? chess_lib.Color.WHITE
-                            : chess_lib.Color.BLACK)) {
-                  String pType = piece.type.name.toLowerCase();
-                  if (pType.contains('knight')) {
-                    pType = 'n';
-                  } else if (pType.contains('bishop')) {
-                    pType = 'b';
-                  } else if (pType.contains('rook')) {
-                    pType = 'r';
-                  } else if (pType.contains('queen')) {
-                    pType = 'q';
-                  } else if (pType.contains('pawn')) {
-                    pType = 'p';
-                  } else if (pType.contains('king')) {
-                    pType = 'k';
-                  } else {
-                    pType = pType.substring(0, 1);
-                  }
-
-                  if (funStats.pieceStats.containsKey(pType)) {
-                    int heatmapIdx = -1;
-                    if (currentBoard.length == 128) {
-                      int r = i >> 4;
-                      int f = i & 15;
-                      heatmapIdx = (7 - r) * 8 + f;
-                    } else {
-                      int r = i ~/ 8;
-                      int f = i % 8;
-                      heatmapIdx = (7 - r) * 8 + f;
-                    }
-
-                    if (heatmapIdx >= 0 && heatmapIdx < 64) {
-                      funStats.pieceStats[pType]!.heatmap[heatmapIdx]++;
-                    }
-                  }
-                }
-              }
-
-              // ACPL Tracking (Şah hariç)
-              if (pieceType != 'k' && playerMoveIndex < acplList.length) {
-                final int moveAcpl = acplList[playerMoveIndex];
-                if (stats.containsKey(pieceType)) {
-                  stats[pieceType]!.moveCount++;
-                  stats[pieceType]!.totalAcpl += moveAcpl;
-                }
-              }
-              playerMoveIndex++;
-            } else {
-              // --- RAKİP HAMLESİ ---
-
-              // 1. Victim (Kurban) Analizi
-              if (isCapture && myPiecesBefore != null) {
-                final myPiecesAfter = _countPieces(chess.board,
-                    isWhite ? chess_lib.Color.WHITE : chess_lib.Color.BLACK);
-
-                myPiecesBefore.forEach((type, count) {
-                  int after = myPiecesAfter[type] ?? 0;
-                  if (after < count) {
-                    if (funStats.pieceStats.containsKey(type)) {
-                      funStats.pieceStats[type]!.victimCount += (count - after);
-                    }
-                  }
-                });
-              }
-
-              // 2. Enemy Checkmate
-              if (isCheckmate) {
-                if (funStats.enemyStats.containsKey(pieceType)) {
-                  funStats.enemyStats[pieceType]!.checkmateCount++;
-                }
-              }
-            }
-          }
-        } catch (e) {
-          // Ignore
-        }
-      }
-
-      // Oyun Sonu İstatistikleri
-      final String status = gameData['status'] ?? '';
-      if (status == 'outoftime') {
-        didWin ? funStats.winsByFlag++ : funStats.lossesByFlag++;
-      }
-      if (status == 'resign') {
-        didWin ? funStats.winsByResign++ : funStats.lossesByResign++;
-      }
-
-      if (didWin) {
-        final board = chess.board;
-        for (final piece in board) {
-          if (piece != null &&
-              piece.color ==
-                  (isWhite ? chess_lib.Color.WHITE : chess_lib.Color.BLACK)) {
-            String type = piece.type.name.toLowerCase();
-            if (type.contains('knight')) {
-              type = 'n';
-            } else if (type.contains('bishop')) {
-              type = 'b';
-            } else if (type.contains('rook')) {
-              type = 'r';
-            } else if (type.contains('queen')) {
-              type = 'q';
-            } else if (type.contains('pawn')) {
-              type = 'p';
-            } else if (type.contains('king')) {
-              type = 'k';
-            } else {
-              type = type.substring(0, 1);
-            }
-
-            if (stats.containsKey(type)) stats[type]!.survivalCount++;
-          }
-        }
-      }
-    }
-
-    // ---------------------------------------------------------
-    // 3. GÜÇ HESAPLAMA (MUTLAK DEĞERLENDİRME - NET PUAN)
-    // ---------------------------------------------------------
-    Map<String, double> absoluteValues = {};
-    const double benchmarkAcpl = 60.0;
-
-    stats.forEach((key, stat) {
-      double totalMultiplier = 1.0;
-
-      // Sensitivity
-      double sensitivity;
-      if (key == 'q') {
-        sensitivity = 1.5;
-      } else if (key == 'p') {
-        sensitivity = 0.5;
-      } else {
-        sensitivity = 1.0;
-      }
-
-      if (stat.moveCount > 0) {
-        double diff = benchmarkAcpl - stat.averageAcpl;
-        double acplFactor = (diff / 100.0) * sensitivity;
-        totalMultiplier += acplFactor;
-      }
-
-      if (totalWins > 0) {
-        double rate =
-            stat.survivalCount / (_standardArmyCounts[key]! * totalWins);
-        double survivalWeight = 0.3 * sensitivity;
-        double survivalFactor = (rate - 0.5) * survivalWeight;
-        totalMultiplier += survivalFactor;
-      }
-
-      double minClamp, maxClamp;
-      if (key == 'p') {
-        minClamp = 0.6;
-        maxClamp = 1.4;
-      } else if (key == 'q') {
-        minClamp = 0.4;
-        maxClamp = 2.2;
-      } else {
-        minClamp = 0.5;
-        maxClamp = 1.8;
-      }
-
-      totalMultiplier = totalMultiplier.clamp(minClamp, maxClamp);
-
-      double finalVal = stat.baseValue * totalMultiplier;
-      absoluteValues[key] = double.parse(finalVal.toStringAsFixed(2));
-    });
-
-    double currentArmySum = (absoluteValues['p']! * 8) +
-        (absoluteValues['n']! * 2) +
-        (absoluteValues['b']! * 2) +
-        (absoluteValues['r']! * 2) +
-        (absoluteValues['q']! * 1);
-
-    Map<String, double> relativeValues = {};
-    if (currentArmySum > 0) {
-      double normalizationFactor = 39.0 / currentArmySum;
-      relativeValues = absoluteValues.map((key, val) {
-        double finalVal = val * normalizationFactor;
-        return MapEntry(key, double.parse(finalVal.toStringAsFixed(2)));
-      });
-    } else {
-      relativeValues = _defaultValues();
-    }
-
-    // 4. GENERATE AI COACH INSIGHT
-    String weakestPiece = 'p';
-    double minStrength = 999.0;
-    relativeValues.forEach((key, val) {
-      if (val < minStrength) {
-        minStrength = val;
-        weakestPiece = key;
-      }
-    });
-
-    final Map<String, String> themes = {
-      'p': 'pawnEndgame',
-      'n': 'knightEndgame',
-      'b': 'bishopEndgame',
-      'r': 'rookEndgame',
-      'q': 'queenEndgame'
-    };
-
-    final Map<String, String> messages = {
-      'p':
-          'Piyon yapılarını geliştirmeli ve oyun sonunda piyonlarını daha verimli kullanmalısın.',
-      'n':
-          'Atlarını daha aktif kullanmayı ve çatallardan kaçınmayı deneyebilirsin.',
-      'b':
-          'Fillerini uzun menzilli silahlara dönüştürmek için çaprazları açık tutmaya çalış.',
-      'r':
-          'Kalelerini açık hatlara yerleştirmek oyun gücünü ciddi oranda artıracaktır.',
-      'q':
-          'Vezirini oyun dışı bırakmamaya ve erken kurban etmemeye dikkat etmelisin.'
-    };
-
-    final coachInsight = CoachInsight(
-      pieceType: weakestPiece,
-      message: messages[weakestPiece] ?? "Harika gidiyorsun!",
-      puzzleTheme: themes[weakestPiece] ?? "mixed",
-    );
-
-    return CalculationResult(relativeValues, absoluteValues, funStats,
-        coachInsight: coachInsight);
+    return aggregate(games.map(analyzeGame).toList());
   }
 
-  static Map<String, double> _defaultValues() {
-    return {'p': 1.0, 'n': 3.0, 'b': 3.0, 'r': 5.0, 'q': 9.0};
+  static GameDnaResult analyzeGame(Map<String, dynamic> gameData) {
+    final result = GameDnaResult();
+    final funStats = result.stats;
+
+    final bool isWhite = gameData['isWhite'] ?? true;
+    final bool didWin = gameData['didWin'] ?? false;
+    final List<double?> accuracies =
+        (gameData['accuracies'] as List? ?? const []).cast<double?>();
+    result.didWin = didWin;
+
+    final String opening = gameData['opening'] ?? 'Unknown';
+    if (opening.isNotEmpty && opening != 'Unknown') {
+      funStats.openingStats[opening] = 1;
+    }
+
+    final int? minEval = gameData['minPlayerEval'];
+    if (didWin && minEval != null && minEval < -200) funStats.comebackWins++;
+
+    final myColor = isWhite ? chess_lib.Color.WHITE : chess_lib.Color.BLACK;
+    final chess = chess_lib.Chess();
+    int playerMoveIndex = 0;
+    int ply = 0;
+
+    for (final san in sanTokens(gameData['moves'] ?? '')) {
+      final isPlayerMove = chess.turn == myColor;
+      final phase = _phaseOf(chess.board, ply);
+      final myPiecesBefore =
+          isPlayerMove ? null : _countPieces(chess.board, myColor);
+
+      bool moved;
+      try {
+        moved = chess.move(san);
+      } catch (_) {
+        moved = false;
+      }
+      if (!moved) {
+        // The board no longer matches the game; stop rather than attribute
+        // later accuracies to the wrong moves.
+        result.partial = true;
+        break;
+      }
+      ply++;
+
+      final pieceType = _sanPieceType(san);
+      final isCapture = san.contains('x');
+      final isCheckmate = chess.in_checkmate;
+
+      if (isPlayerMove) {
+        final ps = funStats.pieceStats[pieceType]!;
+        ps.moveCount++;
+        final cleanSan = san.replaceAll(RegExp(r'[+#]'), '');
+        ps.topMoves[cleanSan] = (ps.topMoves[cleanSan] ?? 0) + 1;
+        if (isCapture) ps.captureCount++;
+        if (isCheckmate) ps.checkmateCount++;
+
+        _addOccupation(funStats, chess.board, myColor);
+
+        if (playerMoveIndex < accuracies.length) {
+          final acc = accuracies[playerMoveIndex];
+          if (acc != null) result.accuracy[pieceType]!.add(phase, acc);
+        }
+        playerMoveIndex++;
+      } else {
+        if (isCapture && myPiecesBefore != null) {
+          final after = _countPieces(chess.board, myColor);
+          myPiecesBefore.forEach((type, count) {
+            final lost = count - (after[type] ?? 0);
+            if (lost > 0) funStats.pieceStats[type]!.victimCount += lost;
+          });
+        }
+        if (isCheckmate) funStats.enemyStats[pieceType]!.checkmateCount++;
+      }
+    }
+
+    final String status = gameData['status'] ?? '';
+    if (status == 'outoftime') {
+      didWin ? funStats.winsByFlag++ : funStats.lossesByFlag++;
+    } else if (status == 'resign') {
+      didWin ? funStats.winsByResign++ : funStats.lossesByResign++;
+    }
+
+    return result;
+  }
+
+  static CalculationResult aggregate(List<GameDnaResult> games) {
+    final stats = AnalysisStats.empty();
+    final accuracy = {
+      for (final p in ['p', 'n', 'b', 'r', 'q', 'k']) p: AccuracySums(),
+    };
+    int partialGames = 0;
+
+    for (final g in games) {
+      _mergeStats(stats, g.stats);
+      g.accuracy.forEach((p, sums) => accuracy[p]!.merge(sums));
+      if (g.partial) partialGames++;
+    }
+
+    // Player's own average accuracy per phase and overall, across all pieces.
+    final phaseSum = List.filled(GamePhase.values.length, 0.0);
+    final phaseCount = List.filled(GamePhase.values.length, 0);
+    for (final sums in accuracy.values) {
+      for (int i = 0; i < phaseSum.length; i++) {
+        phaseSum[i] += sums.sum[i];
+        phaseCount[i] += sums.count[i];
+      }
+    }
+    final totalCount = phaseCount.fold(0, (a, b) => a + b);
+    final double? overall = totalCount == 0
+        ? null
+        : phaseSum.fold(0.0, (a, b) => a + b) / totalCount;
+
+    final relative = <String, double>{};
+    final absolute = <String, double>{};
+    final samples = <String, int>{};
+
+    baseValues.forEach((piece, base) {
+      final sums = accuracy[piece]!;
+      samples[piece] = sums.total;
+      if (overall == null || sums.total < minSamples) {
+        relative[piece] = base;
+        absolute[piece] = base;
+        return;
+      }
+
+      // Phase-adjusted accuracy: how much better or worse this piece is
+      // played than the player's average for the same phase, shifted back to
+      // the player's overall level. Removes the bias of pieces that are mostly
+      // moved in sharp (queen) or quiet (pawn) phases.
+      double deviation = 0;
+      for (int i = 0; i < sums.sum.length; i++) {
+        if (sums.count[i] == 0) continue;
+        final phaseAvg = phaseSum[i] / phaseCount[i];
+        deviation += sums.sum[i] - sums.count[i] * phaseAvg;
+      }
+      final adjusted = overall + deviation / sums.total;
+
+      relative[piece] = _round(base * (adjusted / overall).clamp(0.5, 1.5));
+      absolute[piece] =
+          _round(base * (adjusted / referenceAccuracy).clamp(0.5, 1.5));
+    });
+
+    return CalculationResult(
+      relative,
+      absolute,
+      stats,
+      coachInsight: _coachInsight(relative, samples),
+      sampleCounts: samples,
+      overallAccuracy: overall,
+      partialGames: partialGames,
+    );
+  }
+
+  static CoachInsight? _coachInsight(
+      Map<String, double> relative, Map<String, int> samples) {
+    String? weakest;
+    double minRatio = double.infinity;
+    relative.forEach((piece, value) {
+      if ((samples[piece] ?? 0) < minSamples) return;
+      final ratio = value / baseValues[piece]!;
+      if (ratio < minRatio) {
+        minRatio = ratio;
+        weakest = piece;
+      }
+    });
+    if (weakest == null) return null;
+    return CoachInsight(
+      pieceType: weakest!,
+      messageKey: 'coach_$weakest',
+      puzzleTheme: _puzzleThemes[weakest]!,
+    );
+  }
+
+  static void _mergeStats(AnalysisStats into, AnalysisStats from) {
+    void mergePieces(
+        Map<String, PieceStatDetail> a, Map<String, PieceStatDetail> b) {
+      b.forEach((type, s) {
+        final t = a[type]!;
+        t.moveCount += s.moveCount;
+        t.captureCount += s.captureCount;
+        t.victimCount += s.victimCount;
+        t.checkmateCount += s.checkmateCount;
+        s.topMoves.forEach((m, c) => t.topMoves[m] = (t.topMoves[m] ?? 0) + c);
+        for (int i = 0; i < 64; i++) {
+          t.heatmap[i] += s.heatmap[i];
+        }
+      });
+    }
+
+    mergePieces(into.pieceStats, from.pieceStats);
+    mergePieces(into.enemyStats, from.enemyStats);
+    into.winsByFlag += from.winsByFlag;
+    into.lossesByFlag += from.lossesByFlag;
+    into.winsByResign += from.winsByResign;
+    into.lossesByResign += from.lossesByResign;
+    into.comebackWins += from.comebackWins;
+    from.openingStats.forEach((o, c) =>
+        into.openingStats[o] = (into.openingStats[o] ?? 0) + c);
+  }
+
+  /// Lichess-style divider: endgame when few pieces remain, opening during
+  /// the first 10 moves while most pieces are still on the board.
+  static GamePhase _phaseOf(List<chess_lib.Piece?> board, int ply) {
+    int majorsAndMinors = 0;
+    for (final piece in board) {
+      if (piece == null) continue;
+      final t = piece.type;
+      if (t != chess_lib.PieceType.PAWN && t != chess_lib.PieceType.KING) {
+        majorsAndMinors++;
+      }
+    }
+    if (majorsAndMinors <= 6) return GamePhase.endgame;
+    if (ply < 20 && majorsAndMinors > 10) return GamePhase.opening;
+    return GamePhase.middlegame;
+  }
+
+  static String _sanPieceType(String san) {
+    if (san.startsWith('O')) return 'k';
+    const letters = {'N': 'n', 'B': 'b', 'R': 'r', 'Q': 'q', 'K': 'k'};
+    return letters[san[0]] ?? 'p';
+  }
+
+  /// Heatmap: counts how long each of the player's pieces stands on a square.
+  static void _addOccupation(AnalysisStats stats, List<chess_lib.Piece?> board,
+      chess_lib.Color color) {
+    for (int i = 0; i < board.length; i++) {
+      if ((i & 0x88) != 0) continue;
+      final piece = board[i];
+      if (piece == null || piece.color != color) continue;
+      final rank = i >> 4;
+      final file = i & 15;
+      stats.pieceStats[piece.type.name]!.heatmap[(7 - rank) * 8 + file]++;
+    }
   }
 
   static Map<String, int> _countPieces(
-      List<dynamic> board, chess_lib.Color color) {
-    final Map<String, int> counts = {
-      'p': 0,
-      'n': 0,
-      'b': 0,
-      'r': 0,
-      'q': 0,
-      'k': 0
-    };
+      List<chess_lib.Piece?> board, chess_lib.Color color) {
+    final counts = {'p': 0, 'n': 0, 'b': 0, 'r': 0, 'q': 0, 'k': 0};
     for (final piece in board) {
       if (piece != null && piece.color == color) {
-        String type = piece.type.name.toLowerCase();
-        if (type.contains('knight')) {
-          type = 'n';
-        } else if (type.contains('bishop')) {
-          type = 'b';
-        } else if (type.contains('rook')) {
-          type = 'r';
-        } else if (type.contains('queen')) {
-          type = 'q';
-        } else if (type.contains('pawn')) {
-          type = 'p';
-        } else if (type.contains('king')) {
-          type = 'k';
-        } else {
-          type = type.substring(0, 1);
-        }
-
-        if (counts.containsKey(type)) {
-          counts[type] = (counts[type] ?? 0) + 1;
-        }
+        counts[piece.type.name] = counts[piece.type.name]! + 1;
       }
     }
     return counts;
   }
+
+  static double _round(double v) => (v * 100).roundToDouble() / 100;
 }

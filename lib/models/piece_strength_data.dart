@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Grafiğe beslenecek veriyi tutar ve normalize eder.
 class PieceStrengthData {
   final Map<String, double> rawPlayerValues; // Normalized values (39 sum)
@@ -24,12 +26,27 @@ class PieceStrengthData {
     'Vezir'
   ];
 
-  PieceStrengthData(this.rawPlayerValues, [Map<String, double>? absoluteValues])
-      : absolutePlayerValues = absoluteValues ?? Map.from(rawPlayerValues);
+  /// Evaluated moves behind each value; empty for data saved before samples
+  /// were tracked.
+  final Map<String, int> sampleCounts;
+
+  /// Must match ChessValueCalculator.minSamples.
+  static const int minSamples = 30;
+
+  PieceStrengthData(this.rawPlayerValues,
+      [Map<String, double>? absoluteValues, Map<String, int>? sampleCounts])
+      : absolutePlayerValues = absoluteValues ?? Map.from(rawPlayerValues),
+        sampleCounts = sampleCounts ?? const {};
+
+  /// True when the value for [piece] rests on too few evaluated moves and is
+  /// just the standard value.
+  bool isLowSample(String piece) =>
+      sampleCounts.isNotEmpty && (sampleCounts[piece] ?? 0) < minSamples;
 
   Map<String, dynamic> toJson() => {
         'raw': rawPlayerValues,
         'absolute': absolutePlayerValues,
+        'samples': sampleCounts,
       };
 
   factory PieceStrengthData.fromJson(Map<String, dynamic> json) {
@@ -56,7 +73,13 @@ class PieceStrengthData {
           .forEach((k, v) => abs[k.toString()] = (v as num).toDouble());
     }
 
-    return PieceStrengthData(raw, abs);
+    final Map<String, int> samples = {};
+    if (json['samples'] != null) {
+      (json['samples'] as Map)
+          .forEach((k, v) => samples[k.toString()] = (v as num).toInt());
+    }
+
+    return PieceStrengthData(raw, abs, samples);
   }
 
   /// Standart değerler için normalize edilmiş liste (Hepsi 100 döner)
@@ -75,12 +98,11 @@ class PieceStrengthData {
       double ratio = playerVal / stdVal;
       double diff = ratio - 1.0;
 
-      // 2. Farkı abart (Amplify Factor: 12x)
-      // %1'lik fark grafikte %12 gibi gözüksün (Ultra yüksek hassasiyet)
-      double amplifiedDiff = diff * 12.0;
+      // 2. Farkı abart: %1'lik fark grafikte %4 gibi gözüksün.
+      double amplifiedDiff = diff * 4.0;
 
-      // 3. Yeni değeri oluştur (Baz 100)
-      return 100.0 + (amplifiedDiff * 100.0);
+      // 3. Yeni değeri oluştur (Baz 100), negatife düşmesin.
+      return math.max(10.0, 100.0 + (amplifiedDiff * 100.0));
     }).toList();
   }
 

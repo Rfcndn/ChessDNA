@@ -237,22 +237,52 @@ class AnalysisStats {
 
 class CoachInsight {
   final String pieceType;
-  final String message;
+
+  /// Localization key of the advice text (resolved in the UI).
+  final String messageKey;
   final String puzzleTheme;
 
   CoachInsight({
     required this.pieceType,
-    required this.message,
+    required this.messageKey,
     required this.puzzleTheme,
   });
+
+  Map<String, dynamic> toJson() => {
+        'pieceType': pieceType,
+        'messageKey': messageKey,
+        'puzzleTheme': puzzleTheme,
+      };
+
+  factory CoachInsight.fromJson(Map<String, dynamic> json) => CoachInsight(
+        pieceType: json['pieceType'],
+        messageKey: json['messageKey'],
+        puzzleTheme: json['puzzleTheme'],
+      );
 }
 
 class CalculationResult {
-  final Map<String, double> strengthValues; // Normalized
-  final Map<String, double> absoluteValues; // Absolute (New)
+  /// Values relative to the player's own average (radar "relative" mode).
+  final Map<String, double> strengthValues;
+
+  /// Values against a fixed reference accuracy (radar "absolute" mode).
+  final Map<String, double> absoluteValues;
   final AnalysisStats stats;
   final CoachInsight? coachInsight;
 
+  /// Evaluated moves per piece type; pieces below the minimum keep their
+  /// standard value.
+  final Map<String, int> sampleCounts;
+
+  /// Average Lichess-style move accuracy, null without engine evaluations.
+  final double? overallAccuracy;
+
+  /// Games whose move list could not be fully replayed.
+  final int partialGames;
+
   CalculationResult(this.strengthValues, this.absoluteValues, this.stats,
-      {this.coachInsight});
+      {this.coachInsight,
+      this.sampleCounts = const {},
+      this.overallAccuracy,
+      this.partialGames = 0});
 }

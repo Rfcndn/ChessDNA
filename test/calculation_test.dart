@@ -1,92 +1,202 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessdna/calculation.dart';
-import 'package:chessdna/models/analysis_stats.dart';
 
-void main() {
-  test('Calculate processes game properly and updates moveCounts', () {
-    // 1. Create dummy data
-    // White player: "Hero"
-    // Moves: 1. e4 e5 2. Nf3 Nc6
-    // ACPL for White: [10, 20] (for e4 and Nf3)
-
-    final Map<String, dynamic> game = {
-      'id': 'testgame',
-      'isWhite': true, // Player is white
-      'didWin': true,
-      'moves': '1. e4 e5 2. Nf3 Nc6',
-      'acpl': [10, 20], // Corresponds to e4 and Nf3
-      'minPlayerEval': 100,
-      'opening': 'King\'s Pawn Game',
-      'status': 'mate',
+Map<String, dynamic> rawGame({
+  required String moves,
+  List<Map<String, dynamic>>? analysis,
+  String white = 'Hero',
+  String black = 'Villain',
+  String? winner,
+  String status = 'mate',
+}) =>
+    {
+      'id': 'g1',
+      'players': {
+        'white': {
+          'user': {'name': white}
+        },
+        'black': {
+          'user': {'name': black}
+        },
+      },
+      'winner': winner,
+      'moves': moves,
+      'analysis': analysis,
+      'status': status,
+      'opening': {'name': 'Test Opening'},
     };
 
-    final games = [game];
+GameDnaResult syntheticGame(Map<String, List<(GamePhase, double, int)>> data) {
+  final g = GameDnaResult();
+  data.forEach((piece, entries) {
+    for (final (phase, acc, n) in entries) {
+      for (int i = 0; i < n; i++) {
+        g.accuracy[piece]!.add(phase, acc);
+      }
+    }
+  });
+  return g;
+}
 
-    // 2. Run calculation
-    final CalculationResult result = ChessValueCalculator.calculate(games);
+void main() {
+  group('WinChance', () {
+    test('is 50% at equality and symmetric', () {
+      expect(WinChance.fromCp(0), closeTo(50, 1e-9));
+      expect(WinChance.fromCp(300) + WinChance.fromCp(-300), closeTo(100, 1e-9));
+    });
 
-    // 3. Verify stats
-    // Pawn (e4) -> 1 move
-    // Knight (Nf3) -> 1 move
-    // Total moves -> 2
+    test('caps evaluations at the ceiling and maps mate to it', () {
+      expect(WinChance.fromCp(5000), WinChance.fromCp(1000));
+      expect(WinChance.fromNode({'mate': 3}), WinChance.fromCp(1000));
+      expect(WinChance.fromNode({'mate': -1}), WinChance.fromCp(-1000));
+      expect(WinChance.fromNode({}), isNull);
+    });
 
-    // Check if stats are populated
-    // Note: implementation details are hidden in `strengthValues` calculation logic
-    // but we can infer from strength values or direct print if we could see logs.
-    // However, the function returns `CalculationResult`.
+    test('move accuracy is ~100 for no loss and falls monotonically', () {
+      expect(WinChance.moveAccuracy(60, 60), closeTo(100, 0.01));
+      final small = WinChance.moveAccuracy(60, 55);
+      final big = WinChance.moveAccuracy(60, 20);
+      final huge = WinChance.moveAccuracy(98, 2);
+      expect(small, greaterThan(big));
+      expect(big, greaterThan(huge));
+      expect(huge, greaterThanOrEqualTo(0));
+    });
+  });
 
-    // We can't access `stats` map directly from result, as it is internal.
-    // But `strengthValues` are derived from stats.
-    // 'p' base value 1.0.
-    // If moveCount > 0, calculation happens. If moveCount == 0, it stays baseValue * 1.0 (or similar? logic dependent).
+  test('sanTokens strips numbers, comments, NAGs and results', () {
+    expect(
+      sanTokens('1. e4 {[%clk 0:03:00]} 1... e5 2.Nf3 Nc6!? \$1 3. Bb5 (3. Bc4) a6 1-0'),
+      ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'],
+    );
+  });
 
-    // Wait, let's look at logic:
-    // stats['p'].moveCount should be 1.
-    // stats['n'].moveCount should be 1.
+  group('processGames', () {
+    final game = rawGame(
+      moves: 'e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#',
+      winner: 'white',
+      analysis: [
+        {'eval': 30},
+        {'eval': 25},
+        {'eval': 10},
+        {'eval': 20},
+        {'eval': 15},
+        {'mate': 1}, // Nf6?? allows mate
+        {}, // no eval after checkmate
+      ],
+    );
 
-    // If moveCount is 0, logic:
-    // double playerGlobalAvg ...
-    // ...
-    // if (stat.moveCount > 0) { ... }
+    test('assigns accuracies to the right colour', () {
+      final white = ChessCalculation().processGames([game], 'hero').single;
+      final black = ChessCalculation().processGames([game], 'Villain').single;
 
-    // Providing we can't inspect private vars, how do we verify?
-    // We can infer from `strengthValues`.
-    // If ACPL is provided, strength value should deviate from base value.
+      expect(white['isWhite'], isTrue);
+      expect(white['didWin'], isTrue);
+      expect((white['accuracies'] as List).length, 4);
+      expect((black['accuracies'] as List).length, 3);
+      // The mating move has no evaluation after it.
+      expect((white['accuracies'] as List).last, isNull);
+      // Black's Nf6 throws away the game.
+      expect((black['accuracies'] as List).last as double, lessThan(15));
+    });
 
-    // Also `funStats.pieceStats['p'].moveCount` IS accessible and public.
-    // Let's check `funStats.pieceStats['p'].moveCount`.
+    test('games against the AI (no user) do not crash', () {
+      final g = rawGame(moves: 'e4 e5')..['players']['white'].remove('user');
+      expect(ChessCalculation().processGames([g], 'Villain'), hasLength(1));
+    });
+  });
 
-    final pStats = result.stats.pieceStats['p'];
-    final nStats = result.stats.pieceStats['n'];
+  group('analyzeGame', () {
+    test('counts the player\'s piece moves, captures and mates', () {
+      final processed = ChessCalculation().processGames([
+        rawGame(moves: '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#', winner: 'white')
+      ], 'Hero');
+      final r = ChessValueCalculator.analyzeGame(processed.single);
+      expect(r.partial, isFalse);
+      expect(r.stats.pieceStats['p']!.moveCount, 1);
+      expect(r.stats.pieceStats['q']!.moveCount, 2);
+      expect(r.stats.pieceStats['q']!.captureCount, 1);
+      expect(r.stats.pieceStats['q']!.checkmateCount, 1);
+      expect(r.stats.pieceStats['b']!.moveCount, 1);
+    });
 
-    // These should definitely have moveCount >= 1 because they are updated in the loop unconditionally
-    // (lines 302-304 in calculation.dart)
-    // "1. Marathoner" section updates funStats regardless of ACPL logic.
+    test('stops at an unreadable move instead of misaligning accuracies', () {
+      final r = ChessValueCalculator.analyzeGame({
+        'isWhite': true,
+        'didWin': false,
+        'moves': 'e4 e5 Zz9 Nc6 Nf3',
+        'accuracies': [90.0, 10.0, 10.0],
+        'opening': 'Unknown',
+        'status': 'resign',
+      });
+      expect(r.partial, isTrue);
+      // Only e4 was attributed; the bad accuracies never reach other pieces.
+      expect(r.accuracy['p']!.total, 1);
+      expect(r.accuracy['n']!.total, 0);
+    });
+  });
 
-    expect(pStats?.moveCount, 1, reason: "Pawn should move once");
-    expect(nStats?.moveCount, 1, reason: "Knight should move once");
+  group('aggregate', () {
+    test('pieces below the sample minimum keep their standard value', () {
+      final result = ChessValueCalculator.aggregate([
+        syntheticGame({
+          'p': [(GamePhase.opening, 60.0, 10)],
+          'n': [(GamePhase.middlegame, 95.0, 10)],
+        })
+      ]);
+      expect(result.strengthValues['n'], 3.0);
+      expect(result.absoluteValues['p'], 1.0);
+      expect(result.sampleCounts['n'], 10);
+      expect(result.coachInsight, isNull);
+    });
 
-    // But the user complained about `stats.movecount` preventing ACPL calc.
-    // This implies the internal `stats` map used for strength calc.
-    // This is NOT exposed.
-    // However, the BUG is likely in the `if (halfMoveIndex < acplList.length)` block.
+    test('phase normalisation removes the "hard phase" bias', () {
+      // Queen and knight are only moved in the middlegame, where this player
+      // averages 70; pawns are only moved in the easy opening at 95.
+      final result = ChessValueCalculator.aggregate([
+        syntheticGame({
+          'p': [(GamePhase.opening, 95.0, 40)],
+          'n': [(GamePhase.middlegame, 70.0, 40)],
+          'q': [(GamePhase.middlegame, 70.0, 40)],
+        })
+      ]);
+      // Played exactly at the player's middlegame level -> standard value.
+      expect(result.strengthValues['q'], 9.0);
+      expect(result.strengthValues['n'], 3.0);
+    });
 
-    // If that block is skipped, `stats[p].moveCount` remains 0 (in internal map).
-    // Consequently, `rawValues` calculation will skip the ACPL adjustment block.
-    // `strengthValues['p']` will be exactly `baseValue * 1.0` (unless survival factor applies).
+    test('better and worse pieces move in the right direction', () {
+      final result = ChessValueCalculator.aggregate([
+        syntheticGame({
+          'n': [(GamePhase.middlegame, 85.0, 40)],
+          'q': [(GamePhase.middlegame, 65.0, 40)],
+          'p': [(GamePhase.middlegame, 75.0, 40)],
+        })
+      ]);
+      expect(result.strengthValues['n']!, greaterThan(3.0));
+      expect(result.strengthValues['q']!, lessThan(9.0));
+      expect(result.coachInsight!.pieceType, 'q');
+      expect(result.coachInsight!.messageKey, 'coach_q');
+    });
+  });
 
-    // Let's check strengthValues.
-    // Base 'p' = 1.0
-    // If ACPL logic works, it should be adjusted.
-    // survivalCount is 1? (didWin=true).
+  test('real Lichess games process end to end', () {
+    final lines = File('test/fixtures/lichess_sample.ndjson')
+        .readAsLinesSync()
+        .where((l) => l.trim().isNotEmpty)
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .toList();
+    final processed = ChessCalculation().processGames(lines, 'EricRosen');
+    expect(processed, hasLength(lines.length));
 
-    print("Pawn Strength: ${result.strengthValues['p']}");
-
-    // If logic is broken (index mismatch), let's see what happens.
-    // Move 0 (e4): halfMoveIndex=0. acplList[0]=10. Updated.
-    // Move 2 (Nf3): halfMoveIndex=2. acplList has length 2. 2 < 2 is FALSE.
-    // So Nf3 is SKIPPED.
-    // Internal stats['n'].moveCount will be 0.
-    // So Knight strength will be default?
+    final result = ChessValueCalculator.calculate(processed);
+    expect(result.partialGames, 0);
+    expect(result.overallAccuracy, isNotNull);
+    expect(result.overallAccuracy!, inInclusiveRange(40, 100));
+    final evaluatedMoves =
+        result.sampleCounts.values.fold<int>(0, (a, b) => a + b);
+    expect(evaluatedMoves, greaterThan(20));
   });
 }

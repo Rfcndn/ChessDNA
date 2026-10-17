@@ -156,6 +156,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       // 3. Process
       final processedGames =
           _chessCalculation.processGames(analyzedGames, username);
+      if (processedGames.isEmpty) {
+        throw Exception(
+            AppLocalizations.of(context)!.translate('no_games_error'));
+      }
 
       // 4. Calculate
       final result =
@@ -165,7 +169,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       final newPlayer = PlayerData(
         username: username,
         strengthData:
-            PieceStrengthData(result.strengthValues, result.absoluteValues),
+            PieceStrengthData(result.strengthValues, result.absoluteValues,
+                result.sampleCounts),
         stats: result.stats,
         color: _getAvailableColor(),
         gameCount: processedGames.length,
