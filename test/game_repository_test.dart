@@ -156,7 +156,7 @@ void main() {
   });
 
   test('Chess.com archives are normalized to the Lichess shape', () {
-    const pgn = '[Event "Live Chess"]\n[White "me"]\n\n'
+    const pgn = '[Event "Live Chess"]\n[White "me"]\n[ECO "C20"]\n\n'
         '1. e4 {[%clk 0:02:59.9]} 1... e5 {[%clk 0:02:58.1]} '
         '2. Qh5 {[%clk 0:02:57]} 2... Nc6 3. Bc4 Nf6 4. Qxf7# 1-0';
     final archive = jsonEncode({
@@ -191,6 +191,7 @@ void main() {
     expect(g['status'], 'mate');
     expect(g['createdAt'], 1700000000000);
     expect(g['clocks'], hasLength(3));
+    expect(g['eco'], 'C20');
 
     expect(normalizeArchive(archive, 1700000000000), isEmpty);
   });

@@ -1,0 +1,19 @@
+{
+ "player": "EricRosen",
+ "note": "Python reference values; bishop_style and endgame_transition are intentionally different in the app (bug fixes).",
+ "features": {
+  "sharpness": 4.40625,
+  "complexity": 0.6350446428571429,
+  "prophylaxis": 0.029040404040404044,
+  "center_character": 1.0,
+  "flank_bias": 0.25,
+  "bishop_bias": 0.715686274509804,
+  "queen_usage": 0.13931727994227994,
+  "knight_outposts": 0.17777777777777778,
+  "bishop_style": 0.13247863247863248,
+  "rook_style": 0.611111111111111,
+  "opening_flexibility": 0.9999999999999998,
+  "endgame_transition": 0.36250000000000004
+ },
+ "games_analyzed": 3
+}

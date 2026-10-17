@@ -75,6 +75,7 @@ Map<String, dynamic> _normalizeGame(Map<String, dynamic> raw) {
     'speed': raw['time_class'] ?? 'unknown',
     'perf': raw['time_class'] ?? 'unknown',
     'status': _status(white['result'], black['result']),
+    'eco': RegExp(r'\[ECO "([^"]+)"\]').firstMatch(pgn)?.group(1),
     if (raw['initial_setup'] != null &&
         raw['initial_setup'] !=
             'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')

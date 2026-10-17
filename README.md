@@ -1,35 +1,73 @@
-# Satranç Analiz ve Karşılaştırma Arenası
+# ChessDNA
 
-Bu uygulama, satranç oyuncularının oyun stillerini ve taş kullanma becerilerini derinlemesine analiz eden ve karşılaştıran gelişmiş bir mobil uygulamadır.
+ChessDNA reads your **Lichess** and **Chess.com** games and shows your chess
+playstyle:
 
-## 🎯 Ne İşe Yarar?
-Lichess üzerindeki kullanıcıların oyun verilerini (analiz edilmiş oyunlar) çekerek, yapay zeka destekli bir "Güç Haritası" oluşturur. Bu sayede bir oyuncunun hangi taşları (Vezir, At, Fil vb.) ne kadar etkili kullandığını, hangi açılışlarda daha başarılı olduğunu ve oyun sonlarındaki performansını matematiksel verilerle ortaya koyar.
+- **Style DNA**: your playstyle class (aggressive, positional, defensive,
+  universal, endgame) and the grandmasters whose habits are closest to yours,
+  based on 12 style parameters measured from your games. Works for both
+  platforms, entirely on the device.
+- **Piece DNA**: how well you handle each piece, from engine evaluations
+  (Lichess-analysed games), normalised against your own play in each game
+  phase. Plus fun stats: Gladiator, Victim, Marathoner and more.
+- **All your games in one place**: Lichess and Chess.com games, ratings and
+  weekly activity, with a replay board and built-in Stockfish analysis.
 
-## ✨ Temel Özellikler
+_Türkçe_: ChessDNA, Lichess ve Chess.com oyunlarından oyun tarzını çıkarır:
+sana benzeyen büyükustaları, taş bazlı güç haritanı ve tüm oyunlarını tek
+yerde gösterir.
 
-### 📊 İnteraktif Radar Grafiği
-Oyuncuların taş bazlı güçlerini görselleştiren dinamik bir radar grafiği sunar.
-- **Mutlak (Absolute) Mod:** Oyuncunun ham gücünü gösterir.
-- **Oransal (Relative) Mod:** Oyuncunun kendi standartlarına göre hangi taşta uzmanlaştığını gösterir.
-- **Etkileşimli İpuçları:** Grafiğe dokunarak hassas puanları görebilirsiniz.
+## Building
 
-### ⚔️ Gladyatör ve Kurban Analizi (En'ler)
-Sıradan istatistiklerin ötesine geçerek oyun karakteristiğini analiz eder:
-- **Gladyatör**: En çok taş yiyen ve rakibi domine eden taşınız.
-- **Kurban**: En sık feda edilen veya kaybedilen taşınız.
-- **Maratoncu**: En çok hamle yapan ve oyunda en aktif olan taşınız.
+Requires Flutter 3.38+.
 
-### 🤖 Akıllı Veri İşleme
-- **Stokfish Analizi**: Oyunlardaki "Hata Payı" (ACPL) verilerini işleyerek oyuncunun kesinliğini ölçer.
-- **Oyun Sonu Algoritması**: Oyun sonuna (Endgame) kalan taşların performansını ayrı olarak değerlendirir.
+```sh
+flutter pub get
+flutter test
+flutter run
+```
 
-### ⚡ Kullanıcı Deneyimi
-- **Neon Dark Mod**: Satranç tutkunları için özel olarak tasarlanmış, göz yormayan modern ve şık arayüz.
-- **Arka Planda Analiz**: Siz uygulamayı kullanırken (geçmişe bakarken veya grafik incelerken) yeni analizler arka planda sessizce yüklenir.
-- **Geçmiş ve Favoriler**: Sık incelediğiniz rakipleri favorilere ekleyebilir veya geçmiş analizlerinize internet yokken bile erişebilirsiniz.
+Release builds need `android/key.properties` and an upload keystore (both
+git-ignored):
 
-## 🚀 Teknolojiler
-- **Flutter & Dart**: Yüksek performanslı çapraz platform mimarisi.
-- **Lichess API**: Gerçek zamanlı oyun verisi entegrasyonu.
-- **fl_chart**: Gelişmiş veri görselleştirme kütüphanesi.
-- **Özel Hesaplama Motoru**: ACPL ve Eval değerlerini puana dönüştüren özelleştirilmiş Dart algoritması.
+```sh
+flutter build appbundle --release
+```
+
+### Grandmaster profiles
+
+`assets/dna/gm_classical.json` holds style vectors for 120+ grandmasters. It
+is generated with the same Dart extractor the app uses
+(`lib/dna/style_features.dart`), from PGN archives of the ChessDNA research
+project:
+
+```sh
+dart run tool/build_gm_profiles.dart <path/to/fide_games> assets/dna/gm_classical.json
+```
+
+Only derived statistics are shipped; no games are bundled.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `lib/calculation.dart` | Piece DNA: win-chance accuracy per piece and phase |
+| `lib/dna/` | Style DNA: feature extraction, grandmaster matching |
+| `lib/services/` | Lichess / Chess.com clients, game repository, storage, Stockfish |
+| `lib/pages/` | Dashboard, games list, replay, DNA tabs, about |
+| `tool/` | Grandmaster profile builder |
+| `docs/` | Privacy policy (GitHub Pages) |
+
+## License
+
+ChessDNA is free software under the **GNU General Public License v3.0**; see
+[LICENSE](LICENSE).
+
+It includes [Stockfish](https://stockfishchess.org) (GPL v3) through the
+`stockfish_chess_engine` package. Game data comes from the
+[Lichess API](https://lichess.org/api) and the
+[Chess.com Published-Data API](https://www.chess.com/news/view/published-data-api).
+Grandmaster profiles are statistics derived from
+[pgnmentor.com](https://www.pgnmentor.com) archives.
+
+Privacy policy: [docs/privacy-policy.md](docs/privacy-policy.md).

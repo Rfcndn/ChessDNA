@@ -94,7 +94,12 @@ class GameRepository extends ChangeNotifier {
       final username = await _storage.getAccount(p.label);
       if (username == null) return;
       final state = of(p)..username = username;
-      state.games = await _storage.getCachedGames(p.label, username);
+      final cached = await _storage.getCachedGames(p.label, username);
+      // Chess.com caches from before ECO codes were kept are refetched.
+      final outdated = p == GamePlatform.chessCom &&
+          cached.isNotEmpty &&
+          !cached.first.containsKey('eco');
+      state.games = outdated ? const [] : cached;
       notifyListeners();
     }));
     await Future.wait(GamePlatform.values

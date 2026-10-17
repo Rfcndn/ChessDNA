@@ -4,7 +4,8 @@ import 'package:intl/intl.dart';
 
 import 'l10n/app_localizations.dart';
 import 'models/game_view.dart';
-import 'pages/analysis_compare_page.dart';
+import 'pages/about_page.dart';
+import 'pages/dna_page.dart';
 import 'pages/game_list_page.dart';
 import 'pages/game_replay_page.dart';
 import 'request.dart';
@@ -150,6 +151,14 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
             style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: _l10n.translate('about_title'),
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const AboutPage())),
+          ),
+        ],
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
@@ -180,7 +189,7 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
             builder: (context, _) => _buildDashboard(),
           ),
           const GameListPage(),
-          const AnalysisComparePage(),
+          const DnaPage(),
         ],
       ),
     );

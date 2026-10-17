@@ -1,0 +1,352 @@
+[
+ {
+  "name": "Magnus Carlsen",
+  "fide_rank": 1,
+  "style": "universal",
+  "country": "NOR",
+  "lichess_username": "DrNykterstein"
+ },
+ {
+  "name": "Hikaru Nakamura",
+  "fide_rank": 2,
+  "style": "aggressive",
+  "country": "USA",
+  "lichess_username": "TSMFTXH"
+ },
+ {
+  "name": "Fabiano Caruana",
+  "fide_rank": 3,
+  "style": "universal",
+  "country": "USA",
+  "lichess_username": null
+ },
+ {
+  "name": "Nodirbek Abdusattorov",
+  "fide_rank": 4,
+  "style": "aggressive",
+  "country": "UZB",
+  "lichess_username": null
+ },
+ {
+  "name": "Vincent Keymer",
+  "fide_rank": 5,
+  "style": "universal",
+  "country": "GER",
+  "lichess_username": null
+ },
+ {
+  "name": "Alireza Firouzja",
+  "fide_rank": 6,
+  "style": "aggressive",
+  "country": "FRA",
+  "lichess_username": "alireza2003"
+ },
+ {
+  "name": "Wesley So",
+  "fide_rank": 7,
+  "style": "positional",
+  "country": "USA",
+  "lichess_username": null
+ },
+ {
+  "name": "Wei Yi",
+  "fide_rank": 8,
+  "style": "aggressive",
+  "country": "CHN",
+  "lichess_username": null
+ },
+ {
+  "name": "Anish Giri",
+  "fide_rank": 9,
+  "style": "positional",
+  "country": "NED",
+  "lichess_username": "AnishGiri"
+ },
+ {
+  "name": "Arjun Erigaisi",
+  "fide_rank": 10,
+  "style": "aggressive",
+  "country": "IND",
+  "lichess_username": "Inventing_Invention"
+ },
+ {
+  "name": "Javokhir Sindarov",
+  "fide_rank": 11,
+  "style": "aggressive",
+  "country": "UZB",
+  "lichess_username": "sindarovgm"
+ },
+ {
+  "name": "Rameshbabu Praggnanandhaa",
+  "fide_rank": 12,
+  "style": "universal",
+  "country": "IND",
+  "lichess_username": null
+ },
+ {
+  "name": "Jan-Krzysztof Duda",
+  "fide_rank": 13,
+  "style": "aggressive",
+  "country": "POL",
+  "lichess_username": null
+ },
+ {
+  "name": "Jorden van Foreest",
+  "fide_rank": 14,
+  "style": "aggressive",
+  "country": "NED",
+  "lichess_username": "JordenVanForeest"
+ },
+ {
+  "name": "Gukesh Dommaraju",
+  "fide_rank": 15,
+  "style": "universal",
+  "country": "IND",
+  "lichess_username": "GukeshDommaraju"
+ },
+ {
+  "name": "Leinier Dominguez",
+  "fide_rank": 16,
+  "style": "positional",
+  "country": "USA",
+  "lichess_username": null
+ },
+ {
+  "name": "Le Quang Liem",
+  "fide_rank": 17,
+  "style": "positional",
+  "country": "VIE",
+  "lichess_username": null
+ },
+ {
+  "name": "Ian Nepomniachtchi",
+  "fide_rank": 18,
+  "style": "aggressive",
+  "country": "FID",
+  "lichess_username": null
+ },
+ {
+  "name": "Richard Rapport",
+  "fide_rank": 19,
+  "style": "aggressive",
+  "country": "HUN",
+  "lichess_username": null
+ },
+ {
+  "name": "Hans Moke Niemann",
+  "fide_rank": 20,
+  "style": "aggressive",
+  "country": "USA",
+  "lichess_username": "hansontwitch"
+ },
+ {
+  "name": "Levon Aronian",
+  "fide_rank": 21,
+  "style": "universal",
+  "country": "USA",
+  "lichess_username": null
+ },
+ {
+  "name": "Nihal Sarin",
+  "fide_rank": 22,
+  "style": "aggressive",
+  "country": "IND",
+  "lichess_username": "nihalsarin2004"
+ },
+ {
+  "name": "Parham Maghsoodloo",
+  "fide_rank": 23,
+  "style": "aggressive",
+  "country": "IRI",
+  "lichess_username": null
+ },
+ {
+  "name": "Awonder Liang",
+  "fide_rank": 24,
+  "style": "universal",
+  "country": "USA",
+  "lichess_username": "a-liang"
+ },
+ {
+  "name": "Maxime Vachier-Lagrave",
+  "fide_rank": 25,
+  "style": "aggressive",
+  "country": "FRA",
+  "lichess_username": null
+ },
+ {
+  "name": "Yu Yangyi",
+  "fide_rank": 26,
+  "style": "positional",
+  "country": "CHN",
+  "lichess_username": null
+ },
+ {
+  "name": "Shakhriyar Mamedyarov",
+  "fide_rank": 27,
+  "style": "aggressive",
+  "country": "AZE",
+  "lichess_username": null
+ },
+ {
+  "name": "Dmitry Andreikin",
+  "fide_rank": 28,
+  "style": "positional",
+  "country": "FID",
+  "lichess_username": "dmitrij_im"
+ },
+ {
+  "name": "Vidit Santosh Gujrathi",
+  "fide_rank": 29,
+  "style": "positional",
+  "country": "IND",
+  "lichess_username": null
+ },
+ {
+  "name": "Vladimir Fedoseev",
+  "fide_rank": 30,
+  "style": "aggressive",
+  "country": "SLO",
+  "lichess_username": null
+ },
+ {
+  "name": "M. Amin Tabatabaei",
+  "fide_rank": 31,
+  "style": "aggressive",
+  "country": "IRI",
+  "lichess_username": null
+ },
+ {
+  "name": "Andrey Esipenko",
+  "fide_rank": 32,
+  "style": "universal",
+  "country": "RUS",
+  "lichess_username": null
+ },
+ {
+  "name": "Samuel Sevian",
+  "fide_rank": 33,
+  "style": "positional",
+  "country": "USA",
+  "lichess_username": null
+ },
+ {
+  "name": "Matthias Bluebaum",
+  "fide_rank": 34,
+  "style": "positional",
+  "country": "GER",
+  "lichess_username": null
+ },
+ {
+  "name": "Aravindh Chithambaram",
+  "fide_rank": 35,
+  "style": "aggressive",
+  "country": "IND",
+  "lichess_username": null
+ },
+ {
+  "name": "Nodirbek Yakubboev",
+  "fide_rank": 36,
+  "style": "aggressive",
+  "country": "UZB",
+  "lichess_username": null
+ },
+ {
+  "name": "Teimour Radjabov",
+  "fide_rank": 37,
+  "style": "defensive",
+  "country": "AZE",
+  "lichess_username": null
+ },
+ {
+  "name": "Yagiz Kaan Erdogmus",
+  "fide_rank": 38,
+  "style": "aggressive",
+  "country": "TUR",
+  "lichess_username": null
+ },
+ {
+  "name": "Igor Kovalenko",
+  "fide_rank": 39,
+  "style": "aggressive",
+  "country": "UKR",
+  "lichess_username": null
+ },
+ {
+  "name": "Alexey Sarana",
+  "fide_rank": 40,
+  "style": "aggressive",
+  "country": "SRB",
+  "lichess_username": null
+ },
+ {
+  "name": "Nils Grandelius",
+  "fide_rank": 41,
+  "style": "aggressive",
+  "country": "SWE",
+  "lichess_username": "grandelicious"
+ },
+ {
+  "name": "Pavel Eljanov",
+  "fide_rank": 42,
+  "style": "positional",
+  "country": "UKR",
+  "lichess_username": null
+ },
+ {
+  "name": "David Anton Guijarro",
+  "fide_rank": 43,
+  "style": "positional",
+  "country": "ESP",
+  "lichess_username": null
+ },
+ {
+  "name": "Samuel Shankland",
+  "fide_rank": 44,
+  "style": "endgame",
+  "country": "USA",
+  "lichess_username": null
+ },
+ {
+  "name": "Jaime Santos Latasa",
+  "fide_rank": 45,
+  "style": "positional",
+  "country": "ESP",
+  "lichess_username": null
+ },
+ {
+  "name": "Ernesto Inarkiev",
+  "fide_rank": 46,
+  "style": "positional",
+  "country": "FID",
+  "lichess_username": null
+ },
+ {
+  "name": "S.L. Narayanan",
+  "fide_rank": 47,
+  "style": "positional",
+  "country": "IND",
+  "lichess_username": null
+ },
+ {
+  "name": "Francisco Vallejo Pons",
+  "fide_rank": 48,
+  "style": "universal",
+  "country": "ESP",
+  "lichess_username": null
+ },
+ {
+  "name": "Alexandr Predke",
+  "fide_rank": 49,
+  "style": "aggressive",
+  "country": "SRB",
+  "lichess_username": null
+ },
+ {
+  "name": "Daniil Dubov",
+  "fide_rank": 50,
+  "style": "aggressive",
+  "country": "FID",
+  "lichess_username": "SVODMEVKO"
+ }
+]
