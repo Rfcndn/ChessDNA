@@ -341,7 +341,7 @@ class AppLocalizations {
       'latest_game': 'Son Oyun',
       'weekly_activity': 'Haftalık Aktivite',
       'daily_puzzle': 'Günün Bulmacası',
-      'rating': 'Rating',
+      'rating': 'Puan',
       'themes': 'Temalar',
       'solve_try': 'Çözmeye Çalış (Tahtayı Aç)',
       'login_dialog_title': 'Giriş',

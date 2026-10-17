@@ -36,7 +36,7 @@ class AboutPage extends StatelessWidget {
 
     Widget section(String key) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
-          child: Text(l10n.translate(key).toUpperCase(),
+          child: Text(l10n.upper(l10n.translate(key)),
               style: const TextStyle(
                   color: Colors.white38,
                   fontSize: 12,
