@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../models/piece_strength_data.dart';
@@ -55,11 +56,16 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
           alignment: WrapAlignment.center,
           children: [
             // Oyuncular
-            ...widget.players
-                .map((p) => _buildLegendItem(p.name, p.color))
-                ,
+            ...widget.players.map((p) => _buildLegendItem(p.name, p.color)),
           ],
         ),
+        if (PieceStrengthData.axisOrder.any(_anyLowSample))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                '* ${AppLocalizations.of(context)!.translate('low_sample')}',
+                style: const TextStyle(color: Colors.white38, fontSize: 11)),
+          ),
         const SizedBox(height: 10),
 
         // --- GRAFİK ---
@@ -78,11 +84,20 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                         touchCallback:
                             (FlTouchEvent event, RadarTouchResponse? response) {
                           // 1. If hitting a spot, update and show
-                          if (response?.touchedSpot != null) {
+                          // Data sets 0 and 1 are the invisible scale anchors.
+                          if (response?.touchedSpot != null &&
+                              response!.touchedSpot!.touchedDataSetIndex >= 2) {
                             setState(() {
-                              _touchedPoint = response!.touchedSpot!.offset;
+                              _touchedPoint = response.touchedSpot!.offset;
                               _touchedValue =
-                                  "%${response.touchedSpot!.touchedRadarEntry.value.toStringAsFixed(1)}";
+                                  NumberFormat.decimalPercentPattern(
+                                          locale:
+                                              Localizations.localeOf(context)
+                                                  .toString(),
+                                          decimalDigits: 1)
+                                      .format(response.touchedSpot!
+                                              .touchedRadarEntry.value /
+                                          100);
                             });
                           }
                           // 2. If valid tap on EMPTY space, clear
@@ -115,6 +130,19 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                       tickBorderData:
                           const BorderSide(color: _gridColor, width: 1),
                       dataSets: [
+                        // 0. Invisible anchors: fl_chart scales between the
+                        // smallest and largest value, which turns a 3% gap
+                        // into half the radius. Pin the scale to 0..max.
+                        for (final v in [0.0, _scaleMax()])
+                          RadarDataSet(
+                            dataEntries: List.filled(
+                                PieceStrengthData.axisOrder.length,
+                                RadarEntry(value: v)),
+                            borderColor: Colors.transparent,
+                            fillColor: Colors.transparent,
+                            borderWidth: 0,
+                            entryRadius: 0,
+                          ),
                         // 1. Standard
                         RadarDataSet(
                           dataEntries: widget.players.first.strengthData
@@ -151,8 +179,8 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
               ),
               if (_touchedPoint != null && _touchedValue != null)
                 Positioned(
-                  left: (_touchedPoint!.dx - 25).clamp(
-                      0.0, MediaQuery.of(context).size.width - 80),
+                  left: (_touchedPoint!.dx - 25)
+                      .clamp(0.0, MediaQuery.of(context).size.width - 80),
                   top: (_touchedPoint!.dy - 40).clamp(0.0, double.infinity),
                   child: Container(
                     padding:
@@ -218,24 +246,38 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
     );
   }
 
-  RadarChartTitle _getTitle(int index, double angle) {
-    // PieceStrengthData.axisTitles usually has English keys like 'pawn', 'knight' etc.
-    // If they are hardcoded Turkish/English mixed, we should map them using index.
-    // Assuming axis order: Pawn, Knight, Bishop, Rook, Queen, King
-    // Wait, PieceStrengthData defines 5 axes usually? Or 6?
-    // Let's check PieceStrengthData.axisTitles length.
-    // Usually Pawn, Knight, Bishop, Rook, Queen. King strength is rarely measured in point per se?
-    // Let's look at PieceStrengthData.axisTitles usage.
+  /// Outer edge of the chart: standard (100) sits at two thirds unless a
+  /// player goes beyond 150.
+  double _scaleMax() {
+    double max = 150;
+    for (final p in widget.players) {
+      final values = widget.showAbsolute
+          ? p.strengthData.absoluteChartValues
+          : p.strengthData.normalizedPlayerValues;
+      for (final v in values) {
+        if (v > max) max = v;
+      }
+    }
+    return max;
+  }
 
-    // If we can't see PieceStrengthData, we assume standard order.
-    // Default to mapped keys if index matches.
-    String text = PieceStrengthData.axisTitles[index];
-    // Attempt to localize if it matches standard names
-    if (index == 0) text = AppLocalizations.of(context)!.translate('pawn');
-    if (index == 1) text = AppLocalizations.of(context)!.translate('knight');
-    if (index == 2) text = AppLocalizations.of(context)!.translate('bishop');
-    if (index == 3) text = AppLocalizations.of(context)!.translate('rook');
-    if (index == 4) text = AppLocalizations.of(context)!.translate('queen');
+  static const Map<String, String> _pieceNameKeys = {
+    'p': 'pawn',
+    'n': 'knight',
+    'b': 'bishop',
+    'r': 'rook',
+    'q': 'queen',
+  };
+
+  bool _anyLowSample(String piece) =>
+      widget.players.any((p) => p.strengthData.isLowSample(piece));
+
+  RadarChartTitle _getTitle(int index, double angle) {
+    final piece = PieceStrengthData.axisOrder[index];
+    // "*" marks pieces shown at their standard value for lack of data.
+    final text =
+        AppLocalizations.of(context)!.translate(_pieceNameKeys[piece]!) +
+            (_anyLowSample(piece) ? ' *' : '');
 
     return RadarChartTitle(
       text: text,

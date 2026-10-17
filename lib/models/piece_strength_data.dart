@@ -17,14 +17,6 @@ class PieceStrengthData {
 
   // Eksen Sırası (Grafikte saat yönünde)
   static const List<String> axisOrder = ['p', 'n', 'b', 'r', 'q'];
-  // Eksen Başlıkları (Ekranda görünecek)
-  static const List<String> axisTitles = [
-    'Piyon',
-    'At',
-    'Fil',
-    'Kale',
-    'Vezir'
-  ];
 
   /// Evaluated moves behind each value; empty for data saved before samples
   /// were tracked.

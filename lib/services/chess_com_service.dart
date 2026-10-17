@@ -1,172 +1,149 @@
 import 'dart:convert';
+import 'dart:isolate';
+
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+
+import 'api_client.dart';
 
 class ChessComService {
   static const String _baseUrl = 'api.chess.com';
-  // Contact info required by Chess.com API policies
-  static const Map<String, String> _headers = {
-    'User-Agent': 'ChessDNA/1.0 (contact: chessdnaofficial@gmail.com)'
-  };
 
-  /// Fetches games for the last month(s) until [count] is reached.
+  /// Fetches up to [count] games, newest first, walking the monthly archives
+  /// backwards. With [until] (ms) only older games are returned.
   Future<List<Map<String, dynamic>>> fetchGames({
     required String username,
     int count = 100,
     int? until,
   }) async {
-    List<Map<String, dynamic>> allGames = [];
+    final archivesRes = await ApiClient.get(
+        Uri.https(_baseUrl, '/pub/player/$username/games/archives'));
+    final archiveUrls = List<String>.from(
+            (jsonDecode(archivesRes.body) as Map)['archives'] ?? const [])
+        .reversed
+        .toList();
 
-    // 1. Get List of Archives (Monthly endpoints)
-    final archivesUri =
-        Uri.https(_baseUrl, '/pub/player/$username/games/archives');
-
-    try {
-      final archivesRes = await http.get(archivesUri, headers: _headers);
-      if (archivesRes.statusCode == 404) {
-        throw Exception("Chess.com kullanıcısı bulunamadı.");
-      }
-      if (archivesRes.statusCode != 200) {
-        throw Exception("Chess.com API Hatası: ${archivesRes.statusCode}");
-      }
-
-      final Map<String, dynamic> archivesJson = jsonDecode(archivesRes.body);
-      List<String> archiveUrls =
-          List<String>.from(archivesJson['archives'] ?? []);
-
-      // Reverse to get latest months first
-      archiveUrls = archiveUrls.reversed.toList();
-
-      // 2. Fetch games from archives until we satisfy count
-      for (final url in archiveUrls) {
-        if (allGames.length >= count) break;
-
-        final response = await http.get(Uri.parse(url), headers: _headers);
-        if (response.statusCode == 200) {
-          final Map<String, dynamic> data = jsonDecode(response.body);
-          List<dynamic> gamesList = data['games'] ?? [];
-
-          // Reverse games in the month to get latest first
-          gamesList = gamesList.reversed.toList();
-
-          for (final game in gamesList) {
-            if (allGames.length >= count) break;
-
-            // Transform to match our internal format (similar to Lichess structure if possible)
-            // Or just store raw compatibility.
-            // Our app expects: 'pgn', 'createdAt' (or date), 'players', 'analysis' (optional)
-
-            final normalized = _normalizeGame(game, username);
-            if (normalized != null) {
-              // Filtering: only games older than 'until' (if provided)
-              if (until != null) {
-                final int gameTime = normalized['createdAt'] ?? 0;
-                if (gameTime >= until) continue; // Skip newer games
-              }
-              allGames.add(normalized);
-            }
-          }
-        }
-      }
-
-      return allGames;
-    } catch (e) {
-      throw Exception("Chess.com bağlantı hatası: $e");
-    }
-  }
-
-  Map<String, dynamic>? _normalizeGame(
-      Map<String, dynamic> raw, String targetUser) {
-    // Chess.com structure: { url, pgn, time_control, end_time, white: {rating, result, @id, username}, black: {...} }
-    if (!raw.containsKey('pgn')) return null; // We need PGN
-
-    return {
-      'id': raw['url'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
-      'moves': _cleanPgn(
-          raw['pgn']), // Mapped to 'moves' for Calculation compatibility
-      'createdAt': (raw['end_time'] ?? 0) * 1000, // Unix timestamp (s) -> ms
-      'rated': raw['rated'] == true,
-      'speed': raw['time_class'] ?? 'unknown',
-      'perf': raw['time_class'] ?? 'unknown',
-      'players': {
-        'white': {
-          'user': {
-            'name': raw['white']['username'] ?? 'White',
-            'id': raw['white']['username'] ?? 'white'
-          },
-          'rating': raw['white']['rating'] ?? 0
-        },
-        'black': {
-          'user': {
-            'name': raw['black']['username'] ?? 'Black',
-            'id': raw['black']['username'] ?? 'black'
-          },
-          'rating': raw['black']['rating'] ?? 0
-        }
-      },
-      'winner': _determineWinner(raw),
-      // Chess.com doesn't give analysis in public API usually, so 'analysis' will be null/empty
-      'analysis': null,
-      'clocks': _extractClocks(raw['pgn']),
-    };
-  }
-
-  String? _determineWinner(Map<String, dynamic> raw) {
-    if (raw['white']['result'] == 'win') return 'white';
-    if (raw['black']['result'] == 'win') return 'black';
-    return null; // Draw or aborted
-  }
-
-  List<int> _extractClocks(String? rawPgn) {
-    if (rawPgn == null) return [];
-    final List<int> clocks = [];
-
-    // Regex for [%clk 0:00:59.9] or [%clk 0:05:00]
-    final regExp = RegExp(r'\[%clk\s+(\d+):(\d+):(\d+(\.\d+)?)\]');
-    final matches = regExp.allMatches(rawPgn);
-
-    for (final match in matches) {
-      if (match.groupCount >= 3) {
-        final h = int.parse(match.group(1)!);
-        final m = int.parse(match.group(2)!);
-        final sVal = double.parse(match.group(3)!);
-
-        final totalSeconds = (h * 3600) + (m * 60) + sVal;
-        final centiSeconds = (totalSeconds * 100).toInt();
-        clocks.add(centiSeconds);
+    final games = <Map<String, dynamic>>[];
+    // Two archives at a time: faster than one-by-one, still polite.
+    for (int i = 0; i < archiveUrls.length && games.length < count; i += 2) {
+      final batch = archiveUrls.skip(i).take(2).toList();
+      final months = await Future.wait(batch.map((url) async {
+        final response = await ApiClient.get(Uri.parse(url));
+        final body = response.body;
+        return Isolate.run(() => normalizeArchive(body, until));
+      }));
+      for (final month in months) {
+        games.addAll(month.take(count - games.length));
+        if (games.length >= count) break;
       }
     }
-    return clocks;
+    return games;
   }
 
-  String _cleanPgn(String rawPgn) {
-    var pgn = rawPgn;
-    // 1. Remove Headers [...]
-    pgn = pgn.replaceAll(RegExp(r'\[.*?\]', multiLine: true), ' ');
-    // 2. Remove Comments { ... }
-    pgn = pgn.replaceAll(RegExp(r'\{.*?\}', multiLine: true), ' ');
-    // 3. Remove Variations ( ... )
-    pgn = pgn.replaceAll(RegExp(r'\(.*?\)', multiLine: true), ' ');
-    // 4. Remove Numeric Annotation Glyphs $...
-    pgn = pgn.replaceAll(RegExp(r'\$\d+'), ' ');
-    // 5. Remove Result at end
-    pgn = pgn.replaceAll(RegExp(r'(1-0|0-1|1\/2-1\/2)\s*$'), '');
-
-    return pgn.trim();
-  }
-
-  /// Fetches user stats (Blitz, Rapid, Bullet ratings)
   Future<Map<String, dynamic>?> fetchUserStats(String username) async {
-    final uri = Uri.https(_baseUrl, '/pub/player/$username/stats');
-    try {
-      final response = await http.get(uri, headers: _headers);
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      }
-      return null;
-    } catch (e) {
-      if (kDebugMode) debugPrint("Chess.com Stats Error: $e");
-      return null;
-    }
+    final response =
+        await ApiClient.get(Uri.https(_baseUrl, '/pub/player/$username/stats'));
+    return jsonDecode(response.body);
   }
+}
+
+/// Parses one monthly archive into the app's Lichess-like game shape,
+/// newest first. Runs in a background isolate.
+@visibleForTesting
+List<Map<String, dynamic>> normalizeArchive(String body, int? until) {
+  final List<dynamic> raw = (jsonDecode(body) as Map)['games'] ?? const [];
+  final games = <Map<String, dynamic>>[];
+  for (final game in raw.reversed) {
+    if (game is! Map<String, dynamic> || game['pgn'] == null) continue;
+    if (game['rules'] != null && game['rules'] != 'chess') continue;
+    final normalized = _normalizeGame(game);
+    if (until != null && normalized['createdAt'] >= until) continue;
+    games.add(normalized);
+  }
+  return games;
+}
+
+Map<String, dynamic> _normalizeGame(Map<String, dynamic> raw) {
+  final white = raw['white'] as Map? ?? const {};
+  final black = raw['black'] as Map? ?? const {};
+  final pgn = raw['pgn'] as String;
+
+  return {
+    'id': raw['url'] ?? raw['uuid'],
+    'moves': _cleanPgn(pgn),
+    'createdAt': ((raw['end_time'] ?? 0) as int) * 1000,
+    'rated': raw['rated'] == true,
+    'speed': raw['time_class'] ?? 'unknown',
+    'perf': raw['time_class'] ?? 'unknown',
+    'status': _status(white['result'], black['result']),
+    if (raw['initial_setup'] != null &&
+        raw['initial_setup'] !=
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
+      'initialFen': raw['initial_setup'],
+    'players': {
+      'white': {
+        'user': {'name': white['username'] ?? 'White', 'id': white['username']},
+        'rating': white['rating'],
+      },
+      'black': {
+        'user': {'name': black['username'] ?? 'Black', 'id': black['username']},
+        'rating': black['rating'],
+      },
+    },
+    'winner': white['result'] == 'win'
+        ? 'white'
+        : black['result'] == 'win'
+            ? 'black'
+            : null,
+    // The public API has no engine analysis.
+    'analysis': null,
+    'clocks': _extractClocks(pgn),
+  };
+}
+
+/// Maps Chess.com result codes to Lichess game statuses.
+String _status(dynamic whiteResult, dynamic blackResult) {
+  final loser = whiteResult == 'win' ? blackResult : whiteResult;
+  switch (loser) {
+    case 'checkmated':
+      return 'mate';
+    case 'resigned':
+      return 'resign';
+    case 'timeout':
+    case 'abandoned':
+      return 'outoftime';
+    case 'stalemate':
+      return 'stalemate';
+    case 'agreed':
+    case 'repetition':
+    case 'insufficient':
+    case '50move':
+    case 'timevsinsufficient':
+      return 'draw';
+    default:
+      return 'unknown';
+  }
+}
+
+List<int> _extractClocks(String pgn) {
+  final clocks = <int>[];
+  final regExp = RegExp(r'\[%clk\s+(\d+):(\d+):(\d+(\.\d+)?)\]');
+  for (final match in regExp.allMatches(pgn)) {
+    final seconds = int.parse(match.group(1)!) * 3600 +
+        int.parse(match.group(2)!) * 60 +
+        double.parse(match.group(3)!);
+    clocks.add((seconds * 100).toInt());
+  }
+  return clocks;
+}
+
+String _cleanPgn(String rawPgn) {
+  return rawPgn
+      .replaceAll(RegExp(r'\[[^\]]*\]'), ' ') // headers
+      .replaceAll(RegExp(r'\{[^}]*\}'), ' ') // comments incl. clocks
+      .replaceAll(RegExp(r'\([^)]*\)'), ' ') // variations
+      .replaceAll(RegExp(r'\$\d+'), ' ') // NAGs
+      .replaceAll(RegExp(r'\d+\.+'), ' ') // move numbers
+      .replaceAll(RegExp(r'(1-0|0-1|1/2-1/2|\*)\s*$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 }

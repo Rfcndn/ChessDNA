@@ -21,6 +21,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   url_launcher: ^6.3.0 # For opening Lichess puzzles
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

@@ -1,0 +1,275 @@
+import 'package:flutter/foundation.dart';
+
+import '../request.dart';
+import 'api_client.dart';
+import 'chess_com_service.dart';
+import 'storage_service.dart';
+
+enum GamePlatform {
+  lichess('Lichess'),
+  chessCom('Chess.com');
+
+  /// Display name; also the storage key used by earlier versions.
+  final String label;
+  const GamePlatform(this.label);
+}
+
+/// Connected account and its games for one platform.
+class PlatformState {
+  String? username;
+  Map<String, dynamic>? profile;
+
+  /// Newest first, unique by id, at most [GameRepository.maxGames].
+  List<Map<String, dynamic>> games = const [];
+
+  bool loading = false;
+  bool loadingMore = false;
+
+  /// Last failure of a user-initiated action, cleared by the next success.
+  AppException? error;
+
+  bool get isConnected => username != null;
+}
+
+/// One shared source of truth for accounts and games. The dashboard and the
+/// games tab both read from here, so a platform's list is fetched, merged and
+/// cached in exactly one place.
+class GameRepository extends ChangeNotifier {
+  GameRepository({
+    LichessService? lichess,
+    ChessComService? chessCom,
+    StorageService? storage,
+  })  : _lichess = lichess ?? LichessService(),
+        _chessCom = chessCom ?? ChessComService(),
+        _storage = storage ?? StorageService();
+
+  static final GameRepository instance = GameRepository();
+
+  static const int maxGames = 500;
+  static const int _initialCount = 100;
+  static const int _syncCount = 20;
+  static const int _pageCount = 100;
+
+  final LichessService _lichess;
+  final ChessComService _chessCom;
+  final StorageService _storage;
+
+  final Map<GamePlatform, PlatformState> _states = {
+    for (final p in GamePlatform.values) p: PlatformState(),
+  };
+
+  PlatformState of(GamePlatform platform) => _states[platform]!;
+
+  bool get hasAnyAccount => _states.values.any((s) => s.isConnected);
+
+  /// The most recent game across both platforms.
+  ({Map<String, dynamic> game, GamePlatform platform})? get latestGame {
+    ({Map<String, dynamic> game, GamePlatform platform})? best;
+    for (final p in GamePlatform.values) {
+      final games = of(p).games;
+      if (games.isEmpty) continue;
+      final g = games.first;
+      if (best == null || _time(g) > _time(best.game)) {
+        best = (game: g, platform: p);
+      }
+    }
+    return best;
+  }
+
+  /// Games per day for the last 7 days (oldest first), both platforms.
+  List<({DateTime day, int games, int seconds})> get weeklyActivity =>
+      _weeklyActivity ??= _computeActivity();
+  List<({DateTime day, int games, int seconds})>? _weeklyActivity;
+
+  @override
+  void notifyListeners() {
+    _weeklyActivity = null;
+    super.notifyListeners();
+  }
+
+  /// Restores saved accounts from disk, then fetches anything new.
+  Future<void> init() async {
+    await _storage.removeLegacyAnalysis();
+    await Future.wait(GamePlatform.values.map((p) async {
+      final username = await _storage.getAccount(p.label);
+      if (username == null) return;
+      final state = of(p)..username = username;
+      state.games = await _storage.getCachedGames(p.label, username);
+      notifyListeners();
+    }));
+    await Future.wait(GamePlatform.values
+        .where((p) => of(p).isConnected)
+        .map((p) => refresh(p).catchError((_) => 0)));
+  }
+
+  /// Validates [username], stores it and loads its recent games.
+  /// Throws [AppException] if the account doesn't exist or can't be reached.
+  Future<void> connect(GamePlatform platform, String username) async {
+    final state = of(platform);
+    state
+      ..loading = true
+      ..error = null;
+    notifyListeners();
+    try {
+      final profile = await _fetchProfile(platform, username);
+      final cached = await _storage.getCachedGames(platform.label, username);
+      final fresh = await _fetchGames(platform, username, _initialCount);
+
+      if (state.username != null &&
+          state.username!.toLowerCase() != username.toLowerCase()) {
+        await _storage.clearCachedGames(platform.label, state.username!);
+      }
+      state
+        ..username = username
+        ..profile = profile
+        ..games = _merge(fresh, cached);
+      await _storage.setAccount(platform.label, username);
+      await _storage.saveCachedGames(platform.label, username, state.games);
+    } on AppException catch (e) {
+      state.error = e;
+      rethrow;
+    } finally {
+      state.loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> disconnect(GamePlatform platform) async {
+    final state = of(platform);
+    final username = state.username;
+    _states[platform] = PlatformState();
+    notifyListeners();
+    await _storage.clearAccount(platform.label);
+    if (username != null) {
+      await _storage.clearCachedGames(platform.label, username);
+    }
+  }
+
+  /// Fetches the newest games and the profile; returns how many games were
+  /// new.
+  Future<int> refresh(GamePlatform platform) async {
+    final state = of(platform);
+    final username = state.username;
+    if (username == null || state.loading) return 0;
+
+    state
+      ..loading = true
+      ..error = null;
+    notifyListeners();
+    try {
+      final results = await Future.wait([
+        _fetchProfile(platform, username),
+        _fetchGames(platform, username,
+            state.games.isEmpty ? _initialCount : _syncCount),
+      ]);
+      if (state.username != username) return 0; // switched meanwhile
+      final fresh = results[1] as List<Map<String, dynamic>>;
+      final before = state.games.length;
+      state
+        ..profile = results[0] as Map<String, dynamic>?
+        ..games = _merge(fresh, state.games);
+      final added = state.games.length - before;
+      if (added > 0) {
+        await _storage.saveCachedGames(platform.label, username, state.games);
+      }
+      return added;
+    } on AppException catch (e) {
+      state.error = e;
+      rethrow;
+    } finally {
+      state.loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Appends a page of older games.
+  Future<void> loadMore(GamePlatform platform) async {
+    final state = of(platform);
+    final username = state.username;
+    if (username == null || state.loadingMore || state.games.isEmpty) return;
+    if (state.games.length >= maxGames) return;
+
+    state
+      ..loadingMore = true
+      ..error = null;
+    notifyListeners();
+    try {
+      final older = await _fetchGames(platform, username, _pageCount,
+          until: _time(state.games.last));
+      if (state.username != username) return;
+      state.games = _merge(state.games, older);
+      await _storage.saveCachedGames(platform.label, username, state.games);
+    } on AppException catch (e) {
+      state.error = e;
+      rethrow;
+    } finally {
+      state.loadingMore = false;
+      notifyListeners();
+    }
+  }
+
+  bool canLoadMore(GamePlatform platform) =>
+      of(platform).games.isNotEmpty && of(platform).games.length < maxGames;
+
+  Future<Map<String, dynamic>?> _fetchProfile(
+      GamePlatform platform, String username) {
+    return platform == GamePlatform.lichess
+        ? _lichess.fetchUserProfile(username)
+        : _chessCom.fetchUserStats(username);
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchGames(
+      GamePlatform platform, String username, int count,
+      {int? until}) {
+    return platform == GamePlatform.lichess
+        ? _lichess.fetchGamesForAnalysis(
+            username: username, count: count, until: until)
+        : _chessCom.fetchGames(username: username, count: count, until: until);
+  }
+
+  static int _time(Map<String, dynamic> game) =>
+      (game['createdAt'] as num?)?.toInt() ?? 0;
+
+  /// Newest first, unique by id, capped.
+  static List<Map<String, dynamic>> _merge(
+      List<Map<String, dynamic>> a, List<Map<String, dynamic>> b) {
+    final seen = <String>{};
+    final merged = <Map<String, dynamic>>[];
+    for (final g in [...a, ...b]) {
+      if (seen.add(g['id'].toString())) merged.add(g);
+    }
+    merged.sort((x, y) => _time(y).compareTo(_time(x)));
+    return merged.length > maxGames ? merged.sublist(0, maxGames) : merged;
+  }
+
+  List<({DateTime day, int games, int seconds})> _computeActivity() {
+    // Rough duration per game by speed, for the "time played" tooltip.
+    const seconds = {'bullet': 120, 'blitz': 300, 'rapid': 900, 'classical': 1800};
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = DateTime(today.year, today.month, today.day - 6);
+    final counts = List.filled(7, 0);
+    final time = List.filled(7, 0);
+
+    for (final state in _states.values) {
+      for (final g in state.games) {
+        final date = DateTime.fromMillisecondsSinceEpoch(_time(g));
+        final day = DateTime(date.year, date.month, date.day);
+        if (day.isBefore(start)) break; // games are newest first
+        // Round to whole days so DST changes don't shift the bucket.
+        final i = (day.difference(start).inHours / 24).round();
+        if (i < 0 || i > 6) continue;
+        counts[i]++;
+        time[i] += seconds[g['speed']] ?? 300;
+      }
+    }
+    return [
+      for (int i = 0; i < 7; i++)
+        (
+          day: DateTime(start.year, start.month, start.day + i),
+          games: counts[i],
+          seconds: time[i],
+        ),
+    ];
+  }
+}

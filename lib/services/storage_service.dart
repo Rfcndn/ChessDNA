@@ -1,219 +1,203 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/player_data.dart';
 
+/// Small settings and saved profiles live in SharedPreferences; game lists
+/// and engine analysis are larger and live in files, decoded off the UI
+/// thread.
 class StorageService {
   static const String _keyHistory = 'history_data';
   static const String _keySaved = 'saved_data';
-  static const String _keyMyProfile = 'my_profile_username';
   static const String _keyLichessUser = 'lichess_user';
   static const String _keyChessComUser = 'chess_com_user';
   static const int _historyLimit = 20;
 
-  // v2: only finished searches, mates stored as 'mate', white-relative.
-  static const String _analysisPrefix = 'analysis_v2_';
+  /// Most recently used per-game analyses kept on disk.
+  static const int _analysisFileLimit = 300;
 
-  // Cache keys are now user-scoped to prevent stale data on user switch
-  String _lichessGamesKey(String username) =>
-      'lichess_games_cache_${username.toLowerCase()}';
-  String _chessComGamesKey(String username) =>
-      'chess_com_games_cache_${username.toLowerCase()}';
+  // ---------------------------------------------------------------- profiles
+
+  Future<List<PlayerData>> _readPlayers(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonString = prefs.getString(key);
+    if (jsonString == null) return [];
+    try {
+      final List<dynamic> jsonList = jsonDecode(jsonString);
+      return jsonList.map((e) => PlayerData.fromJson(e)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _writePlayers(String key, List<PlayerData> players) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        key, jsonEncode(players.map((e) => e.toJson()).toList()));
+  }
+
+  bool _same(PlayerData a, PlayerData b) =>
+      a.username == b.username && a.timestamp.isAtSameMomentAs(b.timestamp);
+
+  Future<List<PlayerData>> getHistory() => _readPlayers(_keyHistory);
+  Future<List<PlayerData>> getSaved() => _readPlayers(_keySaved);
 
   Future<void> addToHistory(PlayerData data) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // Get current history
-    List<PlayerData> history = await getHistory();
-
-    // Check duplication (same user, same timestamp? Or just simply append new analyzes)
-    // We append new analysis even if it's same user, because time is different.
-    // Insert at beginning (newest first)
+    final history = await getHistory();
     history.insert(0, data);
-
-    // Limit
-    if (history.length > _historyLimit) {
-      history = history.sublist(0, _historyLimit);
-    }
-
-    // Save
-    final String jsonString =
-        jsonEncode(history.map((e) => e.toJson()).toList());
-    await prefs.setString(_keyHistory, jsonString);
+    await _writePlayers(_keyHistory, history.take(_historyLimit).toList());
   }
 
   Future<void> saveToFavorites(PlayerData data) async {
-    final prefs = await SharedPreferences.getInstance();
-    List<PlayerData> saved = await getSaved();
-
-    // Avoid exact duplicates
-    bool exists = saved.any((p) =>
-        p.username == data.username &&
-        p.timestamp.isAtSameMomentAs(data.timestamp));
-
-    if (!exists) {
-      saved.insert(0, data);
-      final String jsonString =
-          jsonEncode(saved.map((e) => e.toJson()).toList());
-      await prefs.setString(_keySaved, jsonString);
-    }
-  }
-
-  Future<List<PlayerData>> getHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? jsonString = prefs.getString(_keyHistory);
-    if (jsonString == null) return [];
-
-    try {
-      final List<dynamic> jsonList = jsonDecode(jsonString);
-      return jsonList.map((e) => PlayerData.fromJson(e)).toList();
-    } catch (e) {
-      return [];
-    }
-  }
-
-  Future<List<PlayerData>> getSaved() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? jsonString = prefs.getString(_keySaved);
-    if (jsonString == null) return [];
-
-    try {
-      final List<dynamic> jsonList = jsonDecode(jsonString);
-      return jsonList.map((e) => PlayerData.fromJson(e)).toList();
-    } catch (e) {
-      return [];
-    }
+    final saved = await getSaved();
+    // One saved analysis per username; the newest wins.
+    saved.removeWhere(
+        (p) => p.username.toLowerCase() == data.username.toLowerCase());
+    saved.insert(0, data);
+    await _writePlayers(_keySaved, saved);
   }
 
   Future<void> deleteFromHistory(PlayerData data) async {
-    final prefs = await SharedPreferences.getInstance();
-    List<PlayerData> history = await getHistory();
-
-    history.removeWhere((p) =>
-        p.username == data.username &&
-        p.timestamp.isAtSameMomentAs(data.timestamp));
-
-    final String jsonString =
-        jsonEncode(history.map((e) => e.toJson()).toList());
-    await prefs.setString(_keyHistory, jsonString);
+    final history = await getHistory();
+    history.removeWhere((p) => _same(p, data));
+    await _writePlayers(_keyHistory, history);
   }
 
   Future<void> deleteFromSaved(PlayerData data) async {
-    final prefs = await SharedPreferences.getInstance();
-    List<PlayerData> saved = await getSaved();
-
-    saved.removeWhere((p) =>
-        p.username == data.username &&
-        p.timestamp.isAtSameMomentAs(data.timestamp));
-
-    final String jsonString = jsonEncode(saved.map((e) => e.toJson()).toList());
-    await prefs.setString(_keySaved, jsonString);
+    final saved = await getSaved();
+    saved.removeWhere((p) => _same(p, data));
+    await _writePlayers(_keySaved, saved);
   }
 
-  // --- MY PROFILE ---
+  // ---------------------------------------------------------------- accounts
 
-  Future<String?> getOwnerProfile() async {
+  String _accountKey(String platform) =>
+      platform == 'Lichess' ? _keyLichessUser : _keyChessComUser;
+
+  Future<String?> getAccount(String platform) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyMyProfile);
+    return prefs.getString(_accountKey(platform));
   }
 
-  Future<void> setOwnerProfile(String username) async {
+  Future<void> setAccount(String platform, String username) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyMyProfile, username);
+    await prefs.setString(_accountKey(platform), username);
   }
 
-  Future<void> clearOwnerProfile() async {
+  Future<void> clearAccount(String platform) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyMyProfile);
+    await prefs.remove(_accountKey(platform));
   }
 
-  // --- LICHESS PROFILE ---
-  Future<String?> getLichessProfile() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyLichessUser);
+  // -------------------------------------------------------------- game cache
+
+  Future<Directory> _dir(String name) async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/$name');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
   }
 
-  Future<void> setLichessProfile(String username) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyLichessUser, username);
-  }
+  /// File-name-safe key for usernames and Chess.com game URLs.
+  String _safe(String value) =>
+      base64Url.encode(utf8.encode(value.toLowerCase())).replaceAll('=', '');
 
-  Future<void> clearLichessProfile() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyLichessUser);
-  }
+  Future<File> _gamesFile(String platform, String username) async =>
+      File('${(await _dir('games')).path}/${_safe('$platform:$username')}.json');
 
-  // --- CHESS.COM PROFILE ---
-  Future<String?> getChessComProfile() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyChessComUser);
-  }
-
-  Future<void> setChessComProfile(String username) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyChessComUser, username);
-  }
-
-  Future<void> clearChessComProfile() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyChessComUser);
-  }
-
-  // --- GAME CACHE ---
-  Future<void> saveCachedGames(
-      String platform, String username, List<Map<String, dynamic>> games) async {
-    final prefs = await SharedPreferences.getInstance();
-    final key = platform == 'Lichess'
-        ? _lichessGamesKey(username)
-        : _chessComGamesKey(username);
-    final jsonString = jsonEncode(games);
-    await prefs.setString(key, jsonString);
+  Future<void> saveCachedGames(String platform, String username,
+      List<Map<String, dynamic>> games) async {
+    final file = await _gamesFile(platform, username);
+    final encoded = await Isolate.run(() => jsonEncode(games));
+    await file.writeAsString(encoded, flush: true);
   }
 
   Future<List<Map<String, dynamic>>> getCachedGames(
       String platform, String username) async {
-    final prefs = await SharedPreferences.getInstance();
-    final key = platform == 'Lichess'
-        ? _lichessGamesKey(username)
-        : _chessComGamesKey(username);
-    final jsonString = prefs.getString(key);
-    if (jsonString == null) return [];
-
+    final file = await _gamesFile(platform, username);
+    String? body;
+    if (await file.exists()) {
+      body = await file.readAsString();
+    } else {
+      body = await _takeLegacyGames(platform, username);
+      if (body != null) await file.writeAsString(body, flush: true);
+    }
+    if (body == null) return [];
+    final text = body;
     try {
-      final List<dynamic> jsonList = jsonDecode(jsonString);
-      return jsonList.cast<Map<String, dynamic>>();
-    } catch (e) {
+      return await Isolate.run(() =>
+          (jsonDecode(text) as List).cast<Map<String, dynamic>>().toList());
+    } catch (_) {
       return [];
     }
   }
 
-  Future<void> clearCachedGames(String platform, String username) async {
+  /// Moves a game list cached by older versions out of SharedPreferences.
+  Future<String?> _takeLegacyGames(String platform, String username) async {
     final prefs = await SharedPreferences.getInstance();
-    final key = platform == 'Lichess'
-        ? _lichessGamesKey(username)
-        : _chessComGamesKey(username);
-    await prefs.remove(key);
+    final prefix =
+        platform == 'Lichess' ? 'lichess_games_cache' : 'chess_com_games_cache';
+    final key = '${prefix}_${username.toLowerCase()}';
+    final legacy = prefs.getString(key);
+    // Unscoped keys from the first release could mix accounts; just drop them.
+    await prefs.remove(prefix);
+    if (legacy != null) await prefs.remove(key);
+    return legacy;
   }
 
-  // --- GAME ANALYSIS CACHE ---
+  /// Removes per-game analyses that older versions kept in SharedPreferences.
+  Future<void> removeLegacyAnalysis() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in prefs.getKeys().toList()) {
+      if (key.startsWith('analysis_')) await prefs.remove(key);
+    }
+  }
+
+  Future<void> clearCachedGames(String platform, String username) async {
+    final file = await _gamesFile(platform, username);
+    if (await file.exists()) await file.delete();
+  }
+
+  // ---------------------------------------------------------- analysis cache
+
+  Future<File> _analysisFile(String gameId) async =>
+      File('${(await _dir('analysis_v2')).path}/${_safe(gameId)}.json');
+
   Future<void> saveGameAnalysis(
       String gameId, Map<int, Map<String, dynamic>> analysis) async {
-    final prefs = await SharedPreferences.getInstance();
-    // Convert int keys to String for JSON
-    final Map<String, dynamic> jsonMap =
-        analysis.map((k, v) => MapEntry(k.toString(), v));
-    await prefs.setString('$_analysisPrefix$gameId', jsonEncode(jsonMap));
+    final jsonMap = analysis.map((k, v) => MapEntry(k.toString(), v));
+    final file = await _analysisFile(gameId);
+    await file.writeAsString(jsonEncode(jsonMap), flush: true);
+    await _trimAnalysisFiles();
   }
 
   Future<Map<int, Map<String, dynamic>>> getGameAnalysis(String gameId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final jsonString = prefs.getString('$_analysisPrefix$gameId');
-    if (jsonString == null) return {};
-
+    final file = await _analysisFile(gameId);
+    if (!await file.exists()) return {};
     try {
-      final Map<String, dynamic> jsonMap = jsonDecode(jsonString);
-      return jsonMap.map((k, v) => MapEntry(int.parse(k), v));
-    } catch (e) {
+      final Map<String, dynamic> jsonMap = jsonDecode(await file.readAsString());
+      // Touch so the least recently used files are trimmed first.
+      await file.setLastModified(DateTime.now());
+      return jsonMap.map(
+          (k, v) => MapEntry(int.parse(k), Map<String, dynamic>.from(v)));
+    } catch (_) {
       return {};
+    }
+  }
+
+  Future<void> _trimAnalysisFiles() async {
+    final dir = await _dir('analysis_v2');
+    final files = await dir.list().where((e) => e is File).cast<File>().toList();
+    if (files.length <= _analysisFileLimit) return;
+    final dated = <(File, DateTime)>[
+      for (final f in files) (f, await f.lastModified()),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    for (final (file, _) in dated.take(files.length - _analysisFileLimit)) {
+      await file.delete();
     }
   }
 }

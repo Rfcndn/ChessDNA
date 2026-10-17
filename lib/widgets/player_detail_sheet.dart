@@ -1,7 +1,42 @@
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import '../models/player_data.dart';
 import '../models/analysis_stats.dart';
 import '../l10n/app_localizations.dart';
+
+/// Which counter a stat card ranks pieces by.
+enum _StatKind {
+  gladiator,
+  victim,
+  marathoner,
+  assassin,
+  enemy,
+  bestMoves;
+
+  int value(PieceStatDetail s) {
+    switch (this) {
+      case _StatKind.gladiator:
+        return s.captureCount;
+      case _StatKind.victim:
+        return s.victimCount;
+      case _StatKind.marathoner:
+        return s.moveCount;
+      case _StatKind.assassin:
+      case _StatKind.enemy:
+        return s.checkmateCount;
+      case _StatKind.bestMoves:
+        return s.topMoves.isEmpty
+            ? 0
+            : s.topMoves.values.reduce((a, b) => a > b ? a : b);
+    }
+  }
+
+  /// Kings can't deliver mate; mates are shown as shares, not averages.
+  bool get isMates => this == _StatKind.assassin || this == _StatKind.enemy;
+
+  /// Counts are divided by how many of the piece an army starts with.
+  bool get normalized => this != _StatKind.bestMoves;
+}
 
 class PlayerDetailSheet extends StatelessWidget {
   final PlayerData player;
@@ -85,6 +120,7 @@ class PlayerDetailSheet extends StatelessWidget {
                       .translate('stat_gladiator_sub'),
                   icon: Icons.api, // Sword-like
                   color: Colors.orangeAccent,
+                  kind: _StatKind.gladiator,
                   stat: gladiator,
                   valueLabel:
                       "${gladiator.captureCount} ${AppLocalizations.of(context)!.translate('captures_suffix')}",
@@ -97,6 +133,7 @@ class PlayerDetailSheet extends StatelessWidget {
                       .translate('stat_victim_sub'),
                   icon: Icons.heart_broken,
                   color: Colors.redAccent,
+                  kind: _StatKind.victim,
                   stat: victim,
                   valueLabel:
                       "${victim.victimCount} ${AppLocalizations.of(context)!.translate('deaths_suffix')}",
@@ -110,6 +147,7 @@ class PlayerDetailSheet extends StatelessWidget {
                       .translate('stat_marathoner_sub'),
                   icon: Icons.directions_run,
                   color: Colors.blueAccent,
+                  kind: _StatKind.marathoner,
                   stat: marathoner,
                   valueLabel:
                       "${marathoner.moveCount} ${AppLocalizations.of(context)!.translate('moves_suffix')}",
@@ -123,6 +161,7 @@ class PlayerDetailSheet extends StatelessWidget {
                       .translate('stat_assassin_sub'),
                   icon: Icons.gps_fixed, // Target
                   color: Colors.purpleAccent,
+                  kind: _StatKind.assassin,
                   stat: assassin,
                   valueLabel:
                       "${assassin.checkmateCount} ${AppLocalizations.of(context)!.translate('mates_suffix')}",
@@ -135,6 +174,7 @@ class PlayerDetailSheet extends StatelessWidget {
                       AppLocalizations.of(context)!.translate('stat_enemy_sub'),
                   icon: Icons.warning_amber_rounded,
                   color: Colors.deepOrangeAccent,
+                  kind: _StatKind.enemy,
                   stat: stats.enemy,
                   valueLabel:
                       "${stats.enemy.checkmateCount} ${AppLocalizations.of(context)!.translate('mated_by_suffix')}",
@@ -148,7 +188,7 @@ class PlayerDetailSheet extends StatelessWidget {
                   icon: Icons.timer,
                   color: Colors.cyanAccent,
                   mainText:
-                      "${stats.winsByFlag} ${AppLocalizations.of(context)!.translate('wins_loss_format').split('/')[0].trim()} / ${stats.lossesByFlag} ${AppLocalizations.of(context)!.translate('wins_loss_format').split('/')[1].trim()}",
+                      "${stats.winsByFlag} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByFlag} ${AppLocalizations.of(context)!.translate('losses_short')}",
                   footerText: _calcPercentage(
                       context, stats.winsByFlag, stats.lossesByFlag),
                 ),
@@ -160,7 +200,7 @@ class PlayerDetailSheet extends StatelessWidget {
                   icon: Icons.flag,
                   color: Colors.pinkAccent,
                   mainText:
-                      "${stats.winsByResign} ${AppLocalizations.of(context)!.translate('wins_loss_format').split('/')[0].trim()} / ${stats.lossesByResign} ${AppLocalizations.of(context)!.translate('wins_loss_format').split('/')[1].trim()}",
+                      "${stats.winsByResign} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByResign} ${AppLocalizations.of(context)!.translate('losses_short')}",
                   footerText: _calcPercentage(
                       context, stats.winsByResign, stats.lossesByResign),
                 ),
@@ -176,15 +216,13 @@ class PlayerDetailSheet extends StatelessWidget {
                       "${stats.mostFrequentMove.value} ${AppLocalizations.of(context)!.translate('times_suffix')}",
                   onTap: () => _showRanking(
                       context,
+                      _StatKind.bestMoves,
                       AppLocalizations.of(context)!
                           .translate('stat_best_moves'),
-                      stats.pieceStats, (s) {
-                    // Sort by the frequency of their top move
-                    if (s.topMoves.isEmpty) return 0;
-                    final max =
-                        s.topMoves.values.reduce((a, b) => a > b ? a : b);
-                    return max;
-                  }, Colors.greenAccent, Icons.trending_up, showMoves: true),
+                      stats.pieceStats,
+                      Colors.greenAccent,
+                      Icons.trending_up,
+                      showMoves: true),
                 ),
                 _buildGenericStatCard(
                   title:
@@ -221,8 +259,14 @@ class PlayerDetailSheet extends StatelessWidget {
     int total = w + l;
     if (total == 0) return AppLocalizations.of(context)!.translate('none');
     double rate = (w / total) * 100;
-    return "${AppLocalizations.of(context)!.translate('win_rate_prefix')}: %${rate.toStringAsFixed(1)}";
+    return "${AppLocalizations.of(context)!.translate('win_rate_prefix')}: ${_percent(context, rate)}";
   }
+
+  String _percent(BuildContext context, double value) =>
+      NumberFormat.decimalPercentPattern(
+              locale: Localizations.localeOf(context).toString(),
+              decimalDigits: 1)
+          .format(value / 100);
 
   Widget _buildGenericStatCard({
     required String title,
@@ -302,45 +346,16 @@ class PlayerDetailSheet extends StatelessWidget {
     required PieceStatDetail stat,
     required String valueLabel,
     required Map<String, PieceStatDetail> sourceMap,
+    required _StatKind kind,
   }) {
     String pieceName = _getPieceName(context, stat.pieceType);
 
-    // Calculate Average (Per Game)
-    // Extract number from valueLabel (e.g. "25 captures" -> 25)
-    int rawValue = 0;
-    if (title == AppLocalizations.of(context)!.translate('stat_gladiator')) {
-      rawValue = stat.captureCount;
-    } else if (title == AppLocalizations.of(context)!.translate('stat_victim'))
-      rawValue = stat.victimCount;
-    else if (title ==
-        AppLocalizations.of(context)!.translate('stat_marathoner'))
-      rawValue = stat.moveCount;
-    else if (title ==
-            AppLocalizations.of(context)!.translate('stat_assassin') ||
-        title == AppLocalizations.of(context)!.translate('stat_enemy'))
-      rawValue = stat.checkmateCount;
-
+    final int rawValue = kind.value(stat);
     double perGame = player.gameCount > 0 ? rawValue / player.gameCount : 0.0;
 
     return GestureDetector(
-      onTap: () => _showRanking(context, title, sourceMap, (s) {
-        // Use TITLE to determine which field to access.
-        // This is robust against localization changes in 'valueLabel'.
-        if (title == AppLocalizations.of(context)!.translate('stat_gladiator')) {
-          return s.captureCount;
-        }
-        if (title == AppLocalizations.of(context)!.translate('stat_victim')) {
-          return s.victimCount;
-        }
-        if (title == AppLocalizations.of(context)!.translate('stat_marathoner')) {
-          return s.moveCount;
-        }
-        if (title == AppLocalizations.of(context)!.translate('stat_assassin') ||
-            title == AppLocalizations.of(context)!.translate('stat_enemy')) {
-          return s.checkmateCount;
-        }
-        return 0;
-      }, color, icon),
+      onTap: () =>
+          _showRanking(context, kind, title, sourceMap, color, icon),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -406,18 +421,18 @@ class PlayerDetailSheet extends StatelessWidget {
 
   void _showRanking(
       BuildContext context,
+      _StatKind kind,
       String title,
       Map<String, PieceStatDetail> statsMap,
-      int Function(PieceStatDetail) selector,
       Color color,
       IconData icon,
       {bool showMoves = false}) {
+    final selector = kind.value;
     // 1. Get all stats
     List<PieceStatDetail> sorted = statsMap.values.toList();
 
     // Filter King for Assassin and Enemy
-    if (title == AppLocalizations.of(context)!.translate('stat_assassin') ||
-        title == AppLocalizations.of(context)!.translate('stat_enemy')) {
+    if (kind.isMates) {
       sorted = sorted.where((s) => s.pieceType != 'k').toList();
     }
 
@@ -426,10 +441,7 @@ class PlayerDetailSheet extends StatelessWidget {
       double valA = selector(a).toDouble();
       double valB = selector(b).toDouble();
 
-      // Disable normalization for Top Moves (uses localized title)
-      final topMovesTitle =
-          AppLocalizations.of(context)!.translate('stat_best_moves');
-      if (title != topMovesTitle) {
+      if (kind.normalized) {
         valA /= (AnalysisStats.normFactors[a.pieceType] ?? 1);
         valB /= (AnalysisStats.normFactors[b.pieceType] ?? 1);
       }
@@ -469,22 +481,14 @@ class PlayerDetailSheet extends StatelessWidget {
                       // Normalization Logic
                       int normFactor =
                           AnalysisStats.normFactors[stat.pieceType] ?? 1;
-                      // Disable normalization for Top Moves (uses localized title)
-                      final topMovesTitle =
-                          AppLocalizations.of(context)!.translate('stat_best_moves');
-                      if (title == topMovesTitle) {
+                      if (!kind.normalized) {
                         normFactor = 1;
                       }
                       final double normalizedVal = val / normFactor;
 
                       // Detail Text (Avg or Percentage)
                       String detailText;
-                      if (title ==
-                              AppLocalizations.of(context)!
-                                  .translate('stat_assassin') ||
-                          title ==
-                              AppLocalizations.of(context)!
-                                  .translate('stat_enemy')) {
+                      if (kind.isMates) {
                         // Show Percentage for Assassin and Enemy
                         // Calculate Total Mates first
                         int totalMates = 0;
@@ -495,7 +499,7 @@ class PlayerDetailSheet extends StatelessWidget {
 
                         double percentage =
                             totalMates > 0 ? (val / totalMates) * 100 : 0.0;
-                        detailText = "%${percentage.toStringAsFixed(1)}";
+                        detailText = _percent(context, percentage);
                       } else {
                         // Standard Avg per game
                         final double avg =

@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/player_data.dart';
 import '../models/piece_strength_data.dart';
-// import '../models/analysis_stats.dart'; // Removed unused
 import '../services/storage_service.dart';
 import '../request.dart';
+import '../services/api_client.dart';
 import '../calculation.dart';
 import '../widgets/analysis_radar_chart.dart';
 import '../widgets/player_detail_sheet.dart';
@@ -43,148 +43,69 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     }
   }
 
-  void _showAddPlayerDialog() {
-    final TextEditingController userCtrl = TextEditingController();
-    final TextEditingController countCtrl = TextEditingController(text: "50");
-
-    showDialog(
+  Future<void> _showAddPlayerDialog() async {
+    final request = await showDialog<(String, int)>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: Text(
-            AppLocalizations.of(context)!.translate('add_player_lichess'),
-            style: const TextStyle(color: Colors.white)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              AppLocalizations.of(context)!.translate('only_lichess_dialog'),
-              style: const TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: userCtrl,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText:
-                    AppLocalizations.of(context)!.translate('lichess_username'),
-                hintStyle: TextStyle(color: Colors.grey[600]),
-                enabledBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Colors.grey)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: countCtrl,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText:
-                    AppLocalizations.of(context)!.translate('game_count_hint'),
-                labelText:
-                    AppLocalizations.of(context)!.translate('game_count_label'),
-                labelStyle: TextStyle(color: Colors.grey[400]),
-                hintStyle: TextStyle(color: Colors.grey[600]),
-                enabledBorder: const UnderlineInputBorder(
-                    borderSide: BorderSide(color: Colors.grey)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(AppLocalizations.of(context)!.translate('cancel'))),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              if (userCtrl.text.isNotEmpty) {
-                int count = int.tryParse(countCtrl.text) ?? 50;
-                if (count > 250) count = 250;
-                if (count < 10) count = 10;
-                _analyzePlayer(userCtrl.text.trim(), count: count);
-              }
-            },
-            style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF00E5FF)),
-            child: Text(AppLocalizations.of(context)!.translate('add'),
-                style: const TextStyle(color: Colors.black)),
-          )
-        ],
-      ),
+      builder: (_) => const _AddPlayerDialog(),
     );
+    if (request != null) _analyzePlayer(request.$1, count: request.$2);
   }
 
   Future<void> _analyzePlayer(String username, {int count = 50}) async {
+    final l10n = AppLocalizations.of(context)!;
     if (_players.length >= 5) {
-      _showError(AppLocalizations.of(context)!.translate('max_players_error'));
+      _showError(l10n.translate('max_players_error'));
       return;
     }
     if (_players
         .any((p) => p.username.toLowerCase() == username.toLowerCase())) {
-      _showError(
-          AppLocalizations.of(context)!.translate('player_exists_error'));
+      _showError(l10n.translate('player_exists_error'));
       return;
     }
 
     setState(() {
       _loadingStatus =
-          "$username: ${AppLocalizations.of(context)!.translate('scanning_games')} ($count)...";
+          "$username: ${l10n.translate('scanning_games')} ($count)...";
     });
 
     try {
-      // 1. Fetch RAW games from Lichess (fetching more to find analyzed ones)
-      // Lichess 'analysed' filter might not be reliable via API or we want to filter manually.
-      // fetchGamesForAnalysis fetches games. We will process them.
-
       final rawGames = await _service.fetchGamesForAnalysis(
           username: username, count: count, onlyAnalysed: true);
+      if (!mounted) return;
 
-      if (rawGames.isEmpty) {
-        throw Exception(
-            AppLocalizations.of(context)!.translate('no_games_error'));
+      final processedGames =
+          _chessCalculation.processGames(rawGames, username);
+      if (processedGames.isEmpty) {
+        throw const AppException(AppErrorCode.noGames);
       }
-
-      // 2. Filter for Analyzed Games ONLY (API should handle this, but keeping check is safe)
-      final analyzedGames = rawGames;
 
       setState(() {
         _loadingStatus =
-            "${analyzedGames.length} ${AppLocalizations.of(context)!.translate('processing_games')}";
+            "${processedGames.length} ${l10n.translate('processing_games')}";
       });
 
-      // 3. Process
-      final processedGames =
-          _chessCalculation.processGames(analyzedGames, username);
-      if (processedGames.isEmpty) {
-        throw Exception(
-            AppLocalizations.of(context)!.translate('no_games_error'));
-      }
-
-      // 4. Calculate
       final result =
           await compute(ChessValueCalculator.calculate, processedGames);
+      if (!mounted) return;
 
-      // 5. Add
       final newPlayer = PlayerData(
         username: username,
-        strengthData:
-            PieceStrengthData(result.strengthValues, result.absoluteValues,
-                result.sampleCounts),
+        strengthData: PieceStrengthData(result.strengthValues,
+            result.absoluteValues, result.sampleCounts),
         stats: result.stats,
+        coachInsight: result.coachInsight,
         color: _getAvailableColor(),
         gameCount: processedGames.length,
         displayName: username,
       );
 
-      setState(() {
-        _players.add(newPlayer);
-      });
-    } catch (e) {
-      _showError(
-          "${AppLocalizations.of(context)!.translate('load_error')}: $e");
+      setState(() => _players.add(newPlayer));
+      await _storageService.saveToFavorites(newPlayer);
+      await _loadSavedPlayers();
+    } on AppException catch (e) {
+      _showError(l10n.translate(e.l10nKey));
     } finally {
-      setState(() => _loadingStatus = null);
+      if (mounted) setState(() => _loadingStatus = null);
     }
   }
 
@@ -207,6 +128,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
           username: data.username,
           strengthData: data.strengthData,
           stats: data.stats,
+          coachInsight: data.coachInsight,
           color: newColor,
           gameCount: data.gameCount,
           displayName: data.displayName,
@@ -463,6 +385,83 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
             )
         ],
       ),
+    );
+  }
+}
+
+/// Asks for a Lichess username and how many analysed games to use.
+class _AddPlayerDialog extends StatefulWidget {
+  const _AddPlayerDialog();
+
+  @override
+  State<_AddPlayerDialog> createState() => _AddPlayerDialogState();
+}
+
+class _AddPlayerDialogState extends State<_AddPlayerDialog> {
+  final TextEditingController _user = TextEditingController();
+  final TextEditingController _count = TextEditingController(text: '50');
+
+  @override
+  void dispose() {
+    _user.dispose();
+    _count.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final username = _user.text.trim();
+    if (username.isEmpty) return;
+    final count = (int.tryParse(_count.text) ?? 50).clamp(10, 250);
+    Navigator.pop(context, (username, count));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    InputDecoration field(String label) => InputDecoration(
+          labelText: label,
+          labelStyle: TextStyle(color: Colors.grey[400]),
+        );
+
+    return AlertDialog(
+      backgroundColor: const Color(0xFF1E1E1E),
+      title: Text(l10n.translate('add_player_lichess'),
+          style: const TextStyle(color: Colors.white)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(l10n.translate('only_lichess_dialog'),
+              style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _user,
+            autofocus: true,
+            autocorrect: false,
+            style: const TextStyle(color: Colors.white),
+            decoration: field(l10n.translate('lichess_username')),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _count,
+            keyboardType: TextInputType.number,
+            onSubmitted: (_) => _submit(),
+            style: const TextStyle(color: Colors.white),
+            decoration: field(l10n.translate('game_count_hint')),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.translate('cancel'))),
+        ElevatedButton(
+          onPressed: _submit,
+          style:
+              ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E5FF)),
+          child: Text(l10n.translate('add'),
+              style: const TextStyle(color: Colors.black)),
+        )
+      ],
     );
   }
 }

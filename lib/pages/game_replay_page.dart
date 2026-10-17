@@ -59,11 +59,12 @@ class _LiveEval {
 }
 
 /// Replays [moves] from [fen] off the UI thread; stops at the first move
-/// that cannot be played.
-List<String> _computeFens((String, List<String>) args) {
+/// that cannot be played. Returns the FEN after each move and the move's
+/// from/to squares (e.g. "e2", "e4").
+List<(String, String, String)> _computeFens((String, List<String>) args) {
   final (fen, moves) = args;
   final chess = chess_lib.Chess.fromFEN(fen);
-  final fens = <String>[];
+  final result = <(String, String, String)>[];
   for (final move in moves) {
     bool ok;
     try {
@@ -72,9 +73,10 @@ List<String> _computeFens((String, List<String>) args) {
       ok = false;
     }
     if (!ok) break;
-    fens.add(chess.fen);
+    final last = chess.history.last.move;
+    result.add((chess.fen, last.fromAlgebraic, last.toAlgebraic));
   }
-  return fens;
+  return result;
 }
 
 class _GameReplayPageState extends State<GameReplayPage> {
@@ -97,6 +99,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
   // Batch analysis: positions are analysed one at a time; only finished
   // searches are cached.
   final List<String> _fens = []; // FEN after every move
+  final List<(String, String)> _moveSquares = []; // from/to of every move
   bool _fensReady = false;
   final List<int> _analysisQueue = [];
   final Map<int, Map<String, dynamic>> _cachedAnalysis = {};
@@ -273,12 +276,15 @@ class _GameReplayPageState extends State<GameReplayPage> {
         standardStart;
     _chess = chess_lib.Chess.fromFEN(_baseFen);
 
-    compute(_computeFens, (_baseFen, _movesSan)).then((fens) {
+    compute(_computeFens, (_baseFen, _movesSan)).then((positions) {
       if (!mounted) return;
       setState(() {
         _fens
           ..clear()
-          ..addAll(fens);
+          ..addAll(positions.map((p) => p.$1));
+        _moveSquares
+          ..clear()
+          ..addAll(positions.map((p) => (p.$2, p.$3)));
         _fensReady = true;
       });
       if (_isLiveAnalysis) _analyzeCurrentPosition();
@@ -555,9 +561,13 @@ class _GameReplayPageState extends State<GameReplayPage> {
         if (_currentMoveIndex < _fens.length) {
           _fens.removeRange(_currentMoveIndex, _fens.length);
           _movesSan.removeRange(_currentMoveIndex, _movesSan.length);
+          _moveSquares.removeRange(
+              _currentMoveIndex.clamp(0, _moveSquares.length),
+              _moveSquares.length);
         }
         _fens.add(newFen);
         _movesSan.add("${moveMap['from']}${moveMap['to']}");
+        _moveSquares.add((moveMap['from']!, moveMap['to']!));
       }
       
       setState(() {
@@ -938,10 +948,19 @@ class _GameReplayPageState extends State<GameReplayPage> {
     int? toIndex;
     Color? highlightColor;
 
-    if (_currentMoveIndex >= 0 && _chess.history.isNotEmpty) {
-      final lastMove = _chess.history.last;
-      fromIndex = _algebraicToIndex(lastMove.move.fromAlgebraic);
-      toIndex = _algebraicToIndex(lastMove.move.toAlgebraic);
+    // Replay positions are loaded from FEN (no history), so the last move
+    // comes from the precomputed squares; user/puzzle moves from history.
+    (String, String)? lastMove;
+    if (_chess.history.isNotEmpty) {
+      final m = _chess.history.last.move;
+      lastMove = (m.fromAlgebraic, m.toAlgebraic);
+    } else if (_currentMoveIndex >= 0 &&
+        _currentMoveIndex < _moveSquares.length) {
+      lastMove = _moveSquares[_currentMoveIndex];
+    }
+    if (lastMove != null) {
+      fromIndex = _algebraicToIndex(lastMove.$1);
+      toIndex = _algebraicToIndex(lastMove.$2);
       highlightColor = _moveColors[_currentMoveIndex] ??
           Colors.yellow.withValues(alpha: 0.25);
     }
