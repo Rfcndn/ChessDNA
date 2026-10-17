@@ -10,6 +10,9 @@ class StorageService {
   static const String _keyChessComUser = 'chess_com_user';
   static const int _historyLimit = 20;
 
+  // v2: only finished searches, mates stored as 'mate', white-relative.
+  static const String _analysisPrefix = 'analysis_v2_';
+
   // Cache keys are now user-scoped to prevent stale data on user switch
   String _lichessGamesKey(String username) =>
       'lichess_games_cache_${username.toLowerCase()}';
@@ -198,12 +201,12 @@ class StorageService {
     // Convert int keys to String for JSON
     final Map<String, dynamic> jsonMap =
         analysis.map((k, v) => MapEntry(k.toString(), v));
-    await prefs.setString('analysis_$gameId', jsonEncode(jsonMap));
+    await prefs.setString('$_analysisPrefix$gameId', jsonEncode(jsonMap));
   }
 
   Future<Map<int, Map<String, dynamic>>> getGameAnalysis(String gameId) async {
     final prefs = await SharedPreferences.getInstance();
-    final jsonString = prefs.getString('analysis_$gameId');
+    final jsonString = prefs.getString('$_analysisPrefix$gameId');
     if (jsonString == null) return {};
 
     try {

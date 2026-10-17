@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:chess/chess.dart' as chess_lib;
 import 'package:chess_vectors_flutter/chess_vectors_flutter.dart';
 import 'dart:math' as math;
+import '../calculation.dart';
 import '../services/stockfish_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/evaluation_chart.dart';
@@ -39,8 +41,47 @@ class PieceDisplayState {
   });
 }
 
+/// Live engine output for the position on the board, white-relative.
+class _LiveEval {
+  final double? cp;
+  final int? mate;
+  final String? bestMove;
+  final int depth;
+
+  const _LiveEval({this.cp, this.mate, this.bestMove, this.depth = 0});
+
+  factory _LiveEval.fromCache(Map<String, dynamic> data) => _LiveEval(
+        cp: (data['eval'] as num?)?.toDouble(),
+        mate: data['mate'] as int?,
+        bestMove: data['bestMove'] as String?,
+        depth: data['depth'] as int? ?? 0,
+      );
+}
+
+/// Replays [moves] from [fen] off the UI thread; stops at the first move
+/// that cannot be played.
+List<String> _computeFens((String, List<String>) args) {
+  final (fen, moves) = args;
+  final chess = chess_lib.Chess.fromFEN(fen);
+  final fens = <String>[];
+  for (final move in moves) {
+    bool ok;
+    try {
+      ok = chess.move(move);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) break;
+    fens.add(chess.fen);
+  }
+  return fens;
+}
+
 class _GameReplayPageState extends State<GameReplayPage> {
+  static const int _analysisDepth = 15;
+
   late chess_lib.Chess _chess;
+  late final String _baseFen;
   List<String> _movesSan = [];
   List<dynamic> _analysis = [];
   List<dynamic> _clocks = [];
@@ -49,20 +90,22 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   // Stockfish
   final StockfishService _stockfishService = StockfishService();
+  final Object _engineOwner = Object();
   bool _isLiveAnalysis = false;
-  double? _liveEvalCp; // Centipawns from engine
-  int? _liveMate; // Mate in X from engine
-  int? _bestMoveFrom;
-  int? _bestMoveTo;
+  final ValueNotifier<_LiveEval?> _live = ValueNotifier(null);
 
-  // Batch Analysis
-  final List<String> _fens = []; // Precomputed FENs for every move
+  // Batch analysis: positions are analysed one at a time; only finished
+  // searches are cached.
+  final List<String> _fens = []; // FEN after every move
+  bool _fensReady = false;
   final List<int> _analysisQueue = [];
-  final Map<int, Map<String, dynamic>> _cachedAnalysis =
-      {}; // {index: {cp: val, mate: val, ...}}
-  int? _currentBatchIndex;
+  final Map<int, Map<String, dynamic>> _cachedAnalysis = {};
+  int? _runningIndex;
+  int _runningRequest = -1;
+  EngineInfo? _runningInfo;
 
   Timer? _debounceTimer;
+  Timer? _saveTimer;
 
   final List<PieceDisplayState> _animatedPieces = [];
 
@@ -88,14 +131,20 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   Future<void> _loadLocalAnalysis() async {
     final id = widget.gameData['id']?.toString();
-    if (id != null) {
-      final cached = await StorageService().getGameAnalysis(id);
-      if (mounted && cached.isNotEmpty) {
-        setState(() {
-          _cachedAnalysis.addAll(cached);
-        });
+    if (id == null) return;
+    final cached = await StorageService().getGameAnalysis(id);
+    if (!mounted || cached.isEmpty) return;
+    setState(() {
+      _cachedAnalysis.addAll(cached);
+      for (final idx in cached.keys) {
+        _classifyMove(idx);
       }
-    }
+    });
+  }
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 2), _saveAnalysis);
   }
 
   Future<void> _saveAnalysis() async {
@@ -108,172 +157,132 @@ class _GameReplayPageState extends State<GameReplayPage> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    _saveTimer?.cancel();
     _analysisQueue.clear();
-    _saveAnalysis(); // Try to save on exit
-    _stockfishService.stop();
-    _stockfishService.onEvaluationUpdate = null;
-    _stockfishService.onAnalysisComplete = null;
+    _stockfishService.detach(_engineOwner);
+    _saveAnalysis();
+    _live.dispose();
     super.dispose();
   }
 
-  int _movesAnalyzedSinceSave = 0;
-
   Future<void> _initStockfish() async {
-    try {
-      await _stockfishService.init();
-    } catch (e) {
-      // print("Stockfish init failed: $e");
+    await _stockfishService.init();
+    if (!mounted) return;
+    _stockfishService.attach(
+      _engineOwner,
+      EngineListener(onInfo: _onEngineInfo, onBestMove: _onEngineBestMove),
+    );
+    if (_isLiveAnalysis) _analyzeCurrentPosition();
+  }
+
+  String? _fenAt(int index) {
+    if (index == -1) return _baseFen;
+    return index >= 0 && index < _fens.length ? _fens[index] : null;
+  }
+
+  bool _whiteToMove(String fen) => fen.split(' ')[1] == 'w';
+
+  void _onEngineInfo(int requestId, EngineInfo info) {
+    if (!mounted || requestId != _runningRequest || _runningIndex == null) {
+      return;
     }
+    _runningInfo = info;
 
-    _stockfishService.onEvaluationUpdate = (eval, bestMove, mate) {
-      if (!mounted) return;
-
-      double? finalEval;
-      int? finalMate;
-
-      if (_currentBatchIndex != null) {
-        // Normalize to White-Relative
-        finalEval = eval;
-        finalMate = mate;
-
-        // Check turn in FEN
-        // FEN structure: "rnbqk... b KQ..." (b is 2nd token)
-        String fen = "";
-        if (_currentBatchIndex == -1) {
-          if (widget.gameData['startFen'] != null) {
-            fen = widget.gameData['startFen'];
-          } else {
-            fen = chess_lib.Chess().fen; // default start
-          }
-        } else if (_currentBatchIndex! >= 0 &&
-            _currentBatchIndex! < _fens.length) {
-          fen = _fens[_currentBatchIndex!];
-        }
-
-        if (fen.isNotEmpty) {
-          final parts = fen.split(' ');
-          if (parts.length > 1 && parts[1] == 'b') {
-            // It was Black's turn, so Stockfish gave Black-relative score.
-            // Convert to White-relative.
-            finalEval = -eval;
-            if (mate != null) finalMate = -mate;
-          }
-        }
-
-        // Final check before updating cache
-        if (mounted && _currentBatchIndex != null) {
-          _cachedAnalysis[_currentBatchIndex!] = {
-            'eval': finalEval,
-            'mate': finalMate,
-            'bestMove': bestMove
-          };
-
-          // Incremental Save
-          _movesAnalyzedSinceSave++;
-          if (_movesAnalyzedSinceSave >= 3) {
-            _saveAnalysis();
-            _movesAnalyzedSinceSave = 0;
-          }
-
-          // Re-classify this move and the NEXT move (since its baseline changed)
-          _classifyMove(_currentBatchIndex);
-          if (_currentBatchIndex! + 1 < _fens.length) {
-            // If we just analyzed move N, move N+1's judgment depends on N's eval.
-            _classifyMove(_currentBatchIndex! + 1);
-          }
-        }
-      }
-
-      if (_currentBatchIndex == _currentMoveIndex && _isLiveAnalysis) {
-        // Pass White-Relative evaluation to UI
-        if (finalEval != null) {
-          _updateLiveUi(finalEval, bestMove, finalMate);
-        }
-      }
-    };
-
-    _stockfishService.onAnalysisComplete = (bestMove) {
-      if (!mounted) return;
-      _currentBatchIndex = null;
-      _processNextBatch();
-    };
-
-    // Auto-start analysis if live is on (or just to be ready)
-    if (_isLiveAnalysis) {
-      _analyzeCurrentPosition();
+    // Only push to the UI when the search gets deeper, not on every line.
+    if (_isLiveAnalysis &&
+        _runningIndex == _currentMoveIndex &&
+        info.depth > (_live.value?.depth ?? -1)) {
+      _live.value = _toWhiteRelative(info, _fenAt(_runningIndex!)!);
     }
   }
 
-  void _processNextBatch() {
-    if (!mounted) return;
-    if (_analysisQueue.isEmpty) return;
-
-    final nextIndex = _analysisQueue.first;
-
-    // Preemption: If busy with something else, stop it.
-    // This will eventually trigger onAnalysisComplete which calls _processNextBatch again.
-    if (_currentBatchIndex != null) {
-      if (_currentBatchIndex != nextIndex) {
-        _stockfishService.stop();
-      }
+  void _onEngineBestMove(int requestId, String bestMove) {
+    if (!mounted || requestId != _runningRequest || _runningIndex == null) {
       return;
     }
+    final index = _runningIndex!;
+    final info = _runningInfo;
+    _runningIndex = null;
+    _runningInfo = null;
 
-    final idx = _analysisQueue.removeAt(0);
-    _currentBatchIndex = idx;
-
-    String fen = "";
-    if (idx == -1) {
-      if (widget.gameData['startFen'] != null) {
-        fen = widget.gameData['startFen'];
-      } else {
-        fen = chess_lib.Chess().fen; // default start
+    if (info != null) {
+      final live = _toWhiteRelative(info, _fenAt(index)!);
+      final entry = <String, dynamic>{
+        'eval': live.cp,
+        'mate': live.mate,
+        'bestMove': live.bestMove ?? bestMove,
+        'depth': live.depth,
+      };
+      setState(() {
+        _cachedAnalysis[index] = entry;
+        _classifyMove(index);
+        _classifyMove(index + 1);
+      });
+      if (index == _currentMoveIndex && _isLiveAnalysis) {
+        _live.value = _LiveEval.fromCache(entry);
       }
-    } else if (idx >= 0 && idx < _fens.length) {
-      fen = _fens[idx];
+      _scheduleSave();
     }
+    _processNextBatch();
+  }
 
-    if (fen.isNotEmpty) {
-      // Analyze with depth 15 for reasonable speed/quality
-      _stockfishService.analyze(fen, depth: 15);
-    } else {
-      _currentBatchIndex = null;
-      _processNextBatch(); // Skip invalid
+  _LiveEval _toWhiteRelative(EngineInfo info, String fen) {
+    final sign = _whiteToMove(fen) ? 1 : -1;
+    return _LiveEval(
+      cp: info.cp == null ? null : (info.cp! * sign).toDouble(),
+      mate: info.mate == null ? null : info.mate! * sign,
+      bestMove: info.bestMove,
+      depth: info.depth,
+    );
+  }
+
+  void _processNextBatch() {
+    if (!mounted || !_isLiveAnalysis) return;
+
+    while (_analysisQueue.isNotEmpty) {
+      final next = _analysisQueue.first;
+      if (_runningIndex == next) return;
+
+      _analysisQueue.removeAt(0);
+      final fen = _fenAt(next);
+      if (_cachedAnalysis.containsKey(next) || fen == null) continue;
+
+      // Pre-empt the running search; it goes back to the end of the queue
+      // because only finished searches are cached.
+      final interrupted = _runningIndex;
+      if (interrupted != null && !_analysisQueue.contains(interrupted)) {
+        _analysisQueue.add(interrupted);
+      }
+
+      _runningIndex = next;
+      _runningInfo = null;
+      _runningRequest = _stockfishService.analyze(fen, depth: _analysisDepth);
+      return;
     }
   }
 
   void _initGame() {
-    _chess = chess_lib.Chess();
-
-    // Parse Moves
     final String movesStr = widget.gameData['moves'] ?? '';
-    if (movesStr.isNotEmpty) {
-      _movesSan = movesStr
-          .replaceAll(RegExp(r'\d+\.+\s*'), '')
-          .split(RegExp(r'\s+'))
-          .where((m) => m.isNotEmpty)
-          .toList();
-    }
+    _movesSan = sanTokens(movesStr);
 
-    _fens.clear();
+    // Lichess "from position" games carry initialFen; a puzzle without a move
+    // list starts from its own position.
+    final standardStart = chess_lib.Chess().fen;
+    _baseFen = widget.gameData['initialFen'] ??
+        (_movesSan.isEmpty ? widget.gameData['startFen'] : null) ??
+        standardStart;
+    _chess = chess_lib.Chess.fromFEN(_baseFen);
 
-    // Create temp chess for replay
-    final tempChess = chess_lib.Chess.fromFEN(_chess.fen);
-
-    // NOTE: If startFen matches puzzle start, we need to ensure we don't double init?
-    // User might pass movesStr as SOLUTION moves.
-    // If it's a game replay, movesStr is full history.
-    // If it's a puzzle, movesStr might be empty initially or just solution.
-    // For now we assume replay logic holds.
-
-    for (final move in _movesSan) {
-      try {
-        tempChess.move(move);
-        _fens.add(tempChess.fen);
-      } catch (e) {
-        // print("Move parse error: $move");
-      }
-    }
+    compute(_computeFens, (_baseFen, _movesSan)).then((fens) {
+      if (!mounted) return;
+      setState(() {
+        _fens
+          ..clear()
+          ..addAll(fens);
+        _fensReady = true;
+      });
+      if (_isLiveAnalysis) _analyzeCurrentPosition();
+    });
 
     if (widget.gameData['analysis'] != null) {
       _analysis = widget.gameData['analysis'];
@@ -286,11 +295,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
     }
 
     _isPuzzleMode = widget.gameData['solution'] != null;
-    if (_isPuzzleMode) {
-      _puzzleSolution.clear();
-      _puzzleSolution.addAll(List<String>.from(widget.gameData['solution']));
-      _isWhiteOrientation = _chess.turn == chess_lib.Color.WHITE;
-    } else {
+    if (!_isPuzzleMode) {
       final whiteUserName =
           widget.gameData['players']?['white']?['user']?['name'];
       if (whiteUserName != null) {
@@ -299,26 +304,20 @@ class _GameReplayPageState extends State<GameReplayPage> {
       }
     }
 
-    // Handle Puzzle Initial Ply (Fast Forward)
-    bool usedReplay = false;
+    // Puzzles fast-forward to the move before the puzzle starts.
     if (widget.gameData['initialPly'] != null) {
-      final int initialPly =
-          widget.gameData['initialPly']; // 0-based index of move just played?
-      // User says "1 move after". So we play up to inclusive?
-      // Try playing initialPly moves.
-      // If initialPly=40. i < 40 -> 0..39.
-      // If we need one more: 0..40. -> i <= initialPly.
-
+      final int initialPly = widget.gameData['initialPly'];
       for (int i = 0; i <= initialPly && i < _movesSan.length; i++) {
         _chess.move(_movesSan[i]);
       }
-      _currentMoveIndex = initialPly; // Index of last move played
-      usedReplay = true;
+      _currentMoveIndex = initialPly;
     }
 
-    // Support Start FEN (if not replayed)
-    if (!usedReplay && widget.gameData['startFen'] != null) {
-      _chess.load(widget.gameData['startFen']);
+    if (_isPuzzleMode) {
+      _puzzleSolution
+        ..clear()
+        ..addAll(List<String>.from(widget.gameData['solution']));
+      _isWhiteOrientation = _chess.turn == chess_lib.Color.WHITE;
     }
 
     _initializeAnimatedPieces();
@@ -505,7 +504,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   // Interaction Logic
   void _onSquareTap(int index) {
-    if (_isLiveAnalysis) return;
+    if (_isLiveAnalysis || (!_isPuzzleMode && !_fensReady)) return;
 
     final piece = _chess.get(_indexToAlgebraic(index));
     // If it's not my turn, I can't move (unless local pass-and-play, assumed yes for puzzle)
@@ -760,83 +759,30 @@ class _GameReplayPageState extends State<GameReplayPage> {
     return "-:-";
   }
 
-  // Expects White-Relative Eval
-  void _updateLiveUi(double whiteRelativeEval, String? bestMove, int? mate) {
-    // If the UI wants to show "Relative to Player", we might flip here.
-    // But standard chess UIs (Lichess/Chess.com) usually show:
-    // + = White winning
-    // - = Black winning
-    // regardless of whose turn it is.
-    // So we just use whiteRelativeEval directly.
-
-    int? fromIdx;
-    int? toIdx;
-    if (bestMove != null && bestMove.length >= 4) {
-      final fromSq = bestMove.substring(0, 2);
-      final toSq = bestMove.substring(2, 4);
-      fromIdx = _algebraicToIndex(fromSq);
-      toIdx = _algebraicToIndex(toSq);
-    }
-
-    setState(() {
-      _liveEvalCp = whiteRelativeEval;
-      _liveMate =
-          mate; // Mate is also White-Relative usually (+M3 = White mates in 3)
-      _bestMoveFrom = fromIdx;
-      _bestMoveTo = toIdx;
-    });
-
-    _classifyMove();
+  void _showLiveFromCacheOrClear() {
+    final cached = _cachedAnalysis[_currentMoveIndex];
+    _live.value = cached == null ? null : _LiveEval.fromCache(cached);
   }
 
-  // Note: I truncated _classifyMove for the rewrite response to fit.
-  // But wait, "Write to file" replaces the whole file.
-  // I must include EVERYTHING.
-
   void _analyzeCurrentPosition() {
-    if (!_isLiveAnalysis) return;
+    if (!_isLiveAnalysis || !_fensReady) return;
     _debounceTimer?.cancel();
-
-    if (_cachedAnalysis.containsKey(_currentMoveIndex)) {
-      final data = _cachedAnalysis[_currentMoveIndex]!;
-      _updateLiveUi(data['eval'] ?? 0.0, data['bestMove'], data['mate']);
-      return;
-    }
+    _showLiveFromCacheOrClear();
 
     _debounceTimer = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted) return;
+      if (!mounted || !_isLiveAnalysis) return;
 
-      // Don't reset UI if we have cache, because we might just be verifying
-      if (!_cachedAnalysis.containsKey(_currentMoveIndex)) {
-        setState(() {
-          _liveEvalCp = null;
-          _liveMate = null;
-          _bestMoveFrom = null;
-          _bestMoveTo = null;
-        });
-      }
-
-      // Priority Queue Logic
-      // 1. Current Move
-      _analysisQueue.remove(_currentMoveIndex);
-      _analysisQueue.insert(0, _currentMoveIndex);
-
-      // 2. Immediate Neighbors (Prev/Next)
-      if (_currentMoveIndex - 1 >= -1) {
-        _analysisQueue.remove(_currentMoveIndex - 1);
-        _analysisQueue.insert(1, _currentMoveIndex - 1);
-      }
-      if (_currentMoveIndex + 1 < _fens.length) {
-        _analysisQueue.remove(_currentMoveIndex + 1);
-        _analysisQueue.insert(2, _currentMoveIndex + 1);
-      }
-
-      // 3. If Live Analysis is ON, ensure whole game is queued
-      if (_isLiveAnalysis) {
-        for (int i = 0; i < _fens.length; i++) {
-          if (!_cachedAnalysis.containsKey(i) && !_analysisQueue.contains(i)) {
-            _analysisQueue.add(i);
-          }
+      // Priority: current position, its neighbours, then the rest of the game.
+      final priority = [
+        _currentMoveIndex,
+        _currentMoveIndex - 1,
+        _currentMoveIndex + 1,
+      ].where((i) => i >= -1 && i < _fens.length).toList();
+      _analysisQueue.removeWhere(priority.contains);
+      _analysisQueue.insertAll(0, priority);
+      for (int i = -1; i < _fens.length; i++) {
+        if (!_cachedAnalysis.containsKey(i) && !_analysisQueue.contains(i)) {
+          _analysisQueue.add(i);
         }
       }
 
@@ -844,82 +790,80 @@ class _GameReplayPageState extends State<GameReplayPage> {
     });
   }
 
-  // Classification Constants (White-Relative)
-  void _classifyMove([int? index]) {
-    final targetIndex = index ?? _currentMoveIndex;
-    if (!_cachedAnalysis.containsKey(targetIndex)) return;
+  double _winChanceWhite(Map<String, dynamic> entry) {
+    final mate = entry['mate'] as int?;
+    if (mate != null) {
+      return WinChance.fromCp(
+          mate > 0 ? WinChance.cpCeiling : -WinChance.cpCeiling);
+    }
+    return WinChance.fromCp((entry['eval'] as num).round());
+  }
 
-    // We need current eval and previous eval to judge the move just made.
-    // If targetIndex is 0 (1st move), prev is -1 (start pos).
-    final int prevIndex = targetIndex - 1;
-    if (!_cachedAnalysis.containsKey(prevIndex)) return;
+  /// Colours the move that led to [index] from the drop in the mover's win
+  /// chance, using Lichess's thresholds. Must be called inside setState.
+  void _classifyMove(int index) {
+    final curr = _cachedAnalysis[index];
+    final prev = _cachedAnalysis[index - 1];
+    final prevFen = _fenAt(index - 1);
+    if (curr == null || prev == null || prevFen == null) return;
+    if ((curr['eval'] == null && curr['mate'] == null) ||
+        (prev['eval'] == null && prev['mate'] == null)) {
+      return;
+    }
 
-    final currData = _cachedAnalysis[targetIndex]!;
-    final prevData = _cachedAnalysis[prevIndex]!;
+    final before = _winChanceWhite(prev);
+    final after = _winChanceWhite(curr);
+    final drop = _whiteToMove(prevFen) ? before - after : after - before;
 
-    if (currData['eval'] == null || prevData['eval'] == null) return;
-
-    double currEval = currData['eval']; // White Relative
-    double prevEval = prevData['eval']; // White Relative
-
-    // Who made the move leading to targetIndex?
-    // Move 0 (1. e4) was made by White.
-    // Move 1 (1... e5) was made by Black.
-    bool whiteMoved = targetIndex % 2 == 0;
-
-    // Calculate Eval Delta relative to side who moved
-    double delta = 0;
-    if (whiteMoved) {
-      // White wants Eval to go UP. If it goes DOWN, that's bad.
-      // Loss = Prev - Curr. (e.g. +1.0 -> -0.5. Loss = 1.5)
-      delta = prevEval - currEval;
+    if (drop >= 15) {
+      _moveColors[index] = Colors.redAccent.withValues(alpha: 0.8);
+    } else if (drop >= 10) {
+      _moveColors[index] = Colors.deepOrangeAccent.withValues(alpha: 0.8);
+    } else if (drop >= 5) {
+      _moveColors[index] = Colors.orange.withValues(alpha: 0.6);
     } else {
-      // Black wants Eval to go DOWN (Negative). If it goes UP, that's bad.
-      // Loss = Curr - Prev. (e.g. -0.5 -> +1.0. Loss = 1.5)
-      delta = currEval - prevEval;
-    }
-
-    // Thresholds (Centipawns)
-    // 50 = 0.5 pawn (Inaccuracy/Small Error) -> Orange
-    // 200 = 2.0 pawns (Blunder/Big Error) -> Red
-
-    Color? color;
-    if (delta > 200) {
-      color = Colors.redAccent.withValues(alpha: 0.8); // Blunder
-    } else if (delta > 50) {
-      color = Colors.orangeAccent.withValues(alpha: 0.8); // Mistake/Inaccuracy
-    }
-
-    // Only update state if color changed or if new color found
-    if (color != null) {
-      // Only call setState if we are updating strict UI state for *current* view or globally
-      // Since map is just a map, we can update it directly.
-      // But to reflect changes we might need setState?
-      // Actually _moveColors is used in build.
-      // If we are in background, we shouldn't necessarily trigger rebuild for every move unless current?
-      // But we want to see indicators appear.
-      if (mounted) {
-        setState(() {
-          _moveColors[targetIndex] = color!;
-        });
-      }
-    } else if (_moveColors.containsKey(targetIndex) && delta <= 50) {
-      // Clear if no longer error (e.g. re-analysis changed verdict)
-      if (mounted) {
-        setState(() {
-          _moveColors.remove(targetIndex);
-        });
-      }
+      _moveColors.remove(index);
     }
   }
 
   void _toggleLiveAnalysis() {
-    setState(() {
-      _isLiveAnalysis = !_isLiveAnalysis;
-      if (_isLiveAnalysis) {
-        _analyzeCurrentPosition();
-      }
-    });
+    setState(() => _isLiveAnalysis = !_isLiveAnalysis);
+    if (_isLiveAnalysis) {
+      _analyzeCurrentPosition();
+    } else {
+      _debounceTimer?.cancel();
+      _analysisQueue.clear();
+      _stockfishService.stop();
+      _runningIndex = null;
+      _runningInfo = null;
+      _live.value = null;
+    }
+  }
+
+  /// Text and white share (0-1) for the evaluation bar.
+  (String, double) _evalDisplay(double? cp, int? mate) {
+    if (mate != null) return ('M${mate.abs()}', mate > 0 ? 1.0 : 0.0);
+    if (cp == null) return ('0.0', 0.5);
+    final score = cp / 100.0;
+    final text =
+        score > 0 ? '+${score.toStringAsFixed(1)}' : score.toStringAsFixed(1);
+    return (text, WinChance.fromCp(cp.round()) / 100);
+  }
+
+  String _playerName(String color) {
+    final player = widget.gameData['players']?[color];
+    final name = player?['user']?['name'];
+    if (name != null) return name.toString();
+    final aiLevel = player?['aiLevel'];
+    if (aiLevel != null) return 'Stockfish $aiLevel';
+    return AppLocalizations.of(context)!.translate('player_$color');
+  }
+
+  /// Square index (0 = a8) -> (row, column) on screen.
+  (int, int) _screenCell(int index) {
+    final row = index ~/ 8;
+    final col = index % 8;
+    return _isWhiteOrientation ? (row, col) : (7 - row, 7 - col);
   }
 
   Widget _getPieceWidgetByType(String type, bool isWhite, double size) {
@@ -959,83 +903,33 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   @override
   Widget build(BuildContext context) {
-    String evalText = "0.0";
-    double evalValue = 0.5;
-    bool isLoading = false;
-
-    if (_isLiveAnalysis) {
-      if (_liveMate != null) {
-        evalText = "M${_liveMate!.abs()}";
-        evalValue = _liveMate! > 0 ? 1.0 : 0.0;
-      } else if (_liveEvalCp != null) {
-        double score = _liveEvalCp! / 100.0;
-        evalText = score > 0
-            ? "+${score.toStringAsFixed(1)}"
-            : score.toStringAsFixed(1);
-        const double k = 0.004;
-        evalValue = 1.0 / (1.0 + math.exp(-k * _liveEvalCp!));
-      } else {
-        if (_currentMoveIndex == -1) {
-          // Default to 0.0 for start position to avoid stuck loading state
-          evalText = "0.0";
-          evalValue = 0.5;
-          isLoading = false;
-        } else {
-          isLoading = true;
-        }
-      }
-    } else {
-      // PREFER CACHED LOCAL ANALYSIS IF UNAVAILABLE
-      if (_cachedAnalysis.containsKey(_currentMoveIndex)) {
-        final data = _cachedAnalysis[_currentMoveIndex]!;
-        if (data['mate'] != null) {
-          int mate = data['mate'];
-          evalText = "M${mate.abs()}";
-          evalValue = mate > 0 ? 1.0 : 0.0;
-        } else if (data['eval'] != null) {
-          double cp = data['eval'];
-          final double score = cp / 100.0;
-          evalText = score > 0
-              ? "+${score.toStringAsFixed(1)}"
-              : score.toStringAsFixed(1);
-          const double k = 0.004;
-          evalValue = 1.0 / (1.0 + math.exp(-k * cp));
-        }
-      }
-      // Fallback to Server Analysis
-      else if (_currentMoveIndex >= 0 && _currentMoveIndex < _analysis.length) {
-        final item = _analysis[_currentMoveIndex];
-        if (item is Map) {
-          if (item.containsKey('mate')) {
-            final mate = item['mate'];
-            evalText = "M${mate.abs()}";
-            evalValue = mate > 0 ? 1.0 : 0.0;
-          } else if (item.containsKey('eval')) {
-            final cp = item['eval'];
-            final double score = cp / 100.0;
-            evalText = score > 0
-                ? "+${score.toStringAsFixed(1)}"
-                : score.toStringAsFixed(1);
-            const double k = 0.004;
-            evalValue = 1.0 / (1.0 + math.exp(-k * cp));
-          }
-        }
+    // Evaluation shown when live analysis is off: engine cache first, then
+    // the server analysis.
+    double? staticCp;
+    int? staticMate;
+    String? staticBest;
+    final cachedEntry = _cachedAnalysis[_currentMoveIndex];
+    if (cachedEntry != null) {
+      staticCp = (cachedEntry['eval'] as num?)?.toDouble();
+      staticMate = cachedEntry['mate'] as int?;
+      staticBest = cachedEntry['bestMove'] as String?;
+    } else if (_currentMoveIndex >= 0 && _currentMoveIndex < _analysis.length) {
+      final item = _analysis[_currentMoveIndex];
+      if (item is Map) {
+        staticMate = item['mate'] as int?;
+        staticCp = (item['eval'] as num?)?.toDouble();
       }
     }
 
-    final whiteName =
-        widget.gameData['players']['white']['user']['name'] ?? 'White';
-    final blackName = widget.gameData['players']['black']['user']['name'] ??
-        'Black'; // Fixed typo 'Blacxk'
-
+    final whiteName = _playerName('white');
+    final blackName = _playerName('black');
     final topPlayerName = _isWhiteOrientation ? blackName : whiteName;
     final bottomPlayerName = _isWhiteOrientation ? whiteName : blackName;
-    final topPlayerRating = _isWhiteOrientation
-        ? widget.gameData['players']['black']['rating']
-        : widget.gameData['players']['white']['rating'];
-    final bottomPlayerRating = _isWhiteOrientation
-        ? widget.gameData['players']['white']['rating']
-        : widget.gameData['players']['black']['rating'];
+    final players = widget.gameData['players'];
+    final topPlayerRating =
+        players?[_isWhiteOrientation ? 'black' : 'white']?['rating'];
+    final bottomPlayerRating =
+        players?[_isWhiteOrientation ? 'white' : 'black']?['rating'];
 
     final topClock = _getClock(!_isWhiteOrientation);
     final bottomClock = _getClock(_isWhiteOrientation);
@@ -1048,27 +942,8 @@ class _GameReplayPageState extends State<GameReplayPage> {
       final lastMove = _chess.history.last;
       fromIndex = _algebraicToIndex(lastMove.move.fromAlgebraic);
       toIndex = _algebraicToIndex(lastMove.move.toAlgebraic);
-
-      if (_moveColors.containsKey(_currentMoveIndex)) {
-        highlightColor = _moveColors[_currentMoveIndex];
-      } else {
-        highlightColor = Colors.yellow.withValues(alpha: 0.25);
-      }
-    }
-
-    int? bestFrom;
-    int? bestTo;
-
-    if (_isLiveAnalysis) {
-      bestFrom = _bestMoveFrom;
-      bestTo = _bestMoveTo;
-    } else if (_cachedAnalysis.containsKey(_currentMoveIndex)) {
-      final data = _cachedAnalysis[_currentMoveIndex]!;
-      final bm = data['bestMove'];
-      if (bm != null && bm.length >= 4) {
-        bestFrom = _algebraicToIndex(bm.substring(0, 2));
-        bestTo = _algebraicToIndex(bm.substring(2, 4));
-      }
+      highlightColor = _moveColors[_currentMoveIndex] ??
+          Colors.yellow.withValues(alpha: 0.25);
     }
 
     return Scaffold(
@@ -1110,20 +985,37 @@ class _GameReplayPageState extends State<GameReplayPage> {
               ],
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildEvalBar(evalValue, evalText, isLoading),
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: AspectRatio(
-                      aspectRatio: 1.0,
-                      child: _buildBoard(
-                          fromIndex, toIndex, highlightColor, bestFrom, bestTo),
-                    )),
-                  ],
-                ),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final boardSize = constraints.maxWidth - 24 - 8;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ValueListenableBuilder<_LiveEval?>(
+                        valueListenable: _live,
+                        builder: (context, live, _) {
+                          if (!_isLiveAnalysis) {
+                            final (text, value) =
+                                _evalDisplay(staticCp, staticMate);
+                            return _buildEvalBar(value, text, false, boardSize);
+                          }
+                          final loading = live == null && _currentMoveIndex != -1;
+                          final (text, value) =
+                              _evalDisplay(live?.cp, live?.mate);
+                          return _buildEvalBar(value, text, loading, boardSize);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: boardSize,
+                        height: boardSize,
+                        child: RepaintBoundary(
+                          child: _buildBoard(
+                              fromIndex, toIndex, highlightColor, staticBest),
+                        ),
+                      ),
+                    ],
+                  );
+                }),
               ),
               if (!_isPuzzleMode)
                 Padding(
@@ -1220,14 +1112,14 @@ class _GameReplayPageState extends State<GameReplayPage> {
         )));
   }
 
-  Widget _buildEvalBar(double whiteWinChance, String evalText, bool isLoading) {
+  Widget _buildEvalBar(
+      double whiteWinChance, String evalText, bool isLoading, double height) {
     const whiteColor = Colors.white;
     final blackColor = Colors.grey[800]!;
 
     return SizedBox(
       width: 24,
-      // Use available width minus padding (16 each side) and eval bar's own width (24) and gap (8)
-      height: MediaQuery.of(context).size.width - 32 - 24 - 8,
+      height: height,
       child: Column(
         children: [
           Expanded(
@@ -1273,9 +1165,8 @@ class _GameReplayPageState extends State<GameReplayPage> {
   }
 
   Widget _buildBoard(int? highlightFrom, int? highlightTo,
-      Color? highlightColor, int? bestFrom, int? bestTo) {
+      Color? highlightColor, String? staticBestMove) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
           border: Border.all(color: Colors.white10, width: 4),
           borderRadius: BorderRadius.circular(4)),
@@ -1315,9 +1206,6 @@ class _GameReplayPageState extends State<GameReplayPage> {
                 if (actualIndex == highlightFrom ||
                     actualIndex == highlightTo) {
                   cellColor = highlightColor;
-                } else if (bestFrom != null &&
-                    (actualIndex == bestFrom || actualIndex == bestTo)) {
-                  cellColor = Colors.greenAccent.withValues(alpha: 0.5);
                 }
 
                 if (_selectedSquare == actualIndex) {
@@ -1342,7 +1230,36 @@ class _GameReplayPageState extends State<GameReplayPage> {
               },
             ),
 
-            // Layer 2: Coordinates
+            // Layer 2: Engine best move
+            ValueListenableBuilder<_LiveEval?>(
+              valueListenable: _live,
+              builder: (context, live, _) {
+                final bm = _isLiveAnalysis ? live?.bestMove : staticBestMove;
+                if (bm == null || bm.length < 4) return const SizedBox.shrink();
+                return Stack(
+                  children: [
+                    for (final square in [bm.substring(0, 2), bm.substring(2, 4)])
+                      Builder(builder: (context) {
+                        final (row, col) =
+                            _screenCell(_algebraicToIndex(square));
+                        return Positioned(
+                          top: row * squareSize,
+                          left: col * squareSize,
+                          width: squareSize,
+                          height: squareSize,
+                          child: IgnorePointer(
+                            child: Container(
+                                color: Colors.greenAccent
+                                    .withValues(alpha: 0.45)),
+                          ),
+                        );
+                      }),
+                  ],
+                );
+              },
+            ),
+
+            // Layer 3: Coordinates
             ...List.generate(8, (i) {
               final rankVal = _isWhiteOrientation ? 8 - i : i + 1;
               return Positioned(
@@ -1369,7 +1286,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
               );
             }),
 
-            // Layer 3: Animated Pieces
+            // Layer 4: Animated Pieces
             ..._animatedPieces.map((p) {
               double top, left;
               if (_isWhiteOrientation) {
@@ -1424,9 +1341,11 @@ class _GameReplayPageState extends State<GameReplayPage> {
                         fontWeight: FontWeight.bold,
                         fontSize: 16)),
               ),
-              const SizedBox(width: 8),
-              Text("($rating)",
-                  style: const TextStyle(color: Colors.grey, fontSize: 14)),
+              if (rating != null) ...[
+                const SizedBox(width: 8),
+                Text("($rating)",
+                    style: const TextStyle(color: Colors.grey, fontSize: 14)),
+              ],
             ],
           ),
         ),
