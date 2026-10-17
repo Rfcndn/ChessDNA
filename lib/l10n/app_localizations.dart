@@ -340,6 +340,12 @@ class AppLocalizations {
   String translate(String key) {
     return _localizedValues[locale.languageCode]?[key] ?? key;
   }
+
+  /// Upper-cases with Turkish dotted/dotless i rules where needed
+  /// ("Vezir" -> "VEZİR", not "VEZIR").
+  String upper(String text) => locale.languageCode == 'tr'
+      ? text.replaceAll('i', 'İ').toUpperCase()
+      : text.toUpperCase();
 }
 
 class _AppLocalizationsDelegate

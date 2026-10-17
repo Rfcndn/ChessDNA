@@ -11,11 +11,9 @@ import '../models/player_data.dart';
 /// and engine analysis are larger and live in files, decoded off the UI
 /// thread.
 class StorageService {
-  static const String _keyHistory = 'history_data';
   static const String _keySaved = 'saved_data';
   static const String _keyLichessUser = 'lichess_user';
   static const String _keyChessComUser = 'chess_com_user';
-  static const int _historyLimit = 20;
 
   /// Most recently used per-game analyses kept on disk.
   static const int _analysisFileLimit = 300;
@@ -43,14 +41,7 @@ class StorageService {
   bool _same(PlayerData a, PlayerData b) =>
       a.username == b.username && a.timestamp.isAtSameMomentAs(b.timestamp);
 
-  Future<List<PlayerData>> getHistory() => _readPlayers(_keyHistory);
   Future<List<PlayerData>> getSaved() => _readPlayers(_keySaved);
-
-  Future<void> addToHistory(PlayerData data) async {
-    final history = await getHistory();
-    history.insert(0, data);
-    await _writePlayers(_keyHistory, history.take(_historyLimit).toList());
-  }
 
   Future<void> saveToFavorites(PlayerData data) async {
     final saved = await getSaved();
@@ -59,12 +50,6 @@ class StorageService {
         (p) => p.username.toLowerCase() == data.username.toLowerCase());
     saved.insert(0, data);
     await _writePlayers(_keySaved, saved);
-  }
-
-  Future<void> deleteFromHistory(PlayerData data) async {
-    final history = await getHistory();
-    history.removeWhere((p) => _same(p, data));
-    await _writePlayers(_keyHistory, history);
   }
 
   Future<void> deleteFromSaved(PlayerData data) async {

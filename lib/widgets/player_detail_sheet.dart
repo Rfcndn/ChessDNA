@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/player_data.dart';
 import '../models/analysis_stats.dart';
 import '../l10n/app_localizations.dart';
+import 'coach_card.dart';
 
 /// Which counter a stat card ranks pieces by.
 enum _StatKind {
@@ -101,7 +102,11 @@ class PlayerDetailSheet extends StatelessWidget {
               "${AppLocalizations.of(context)!.translate('analysed_games_count')}: ${player.gameCount}",
               style: const TextStyle(color: Colors.grey),
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 20),
+            if (player.coachInsight != null) ...[
+              CoachCard(insight: player.coachInsight!),
+              const SizedBox(height: 20),
+            ],
 
             // Fun Stats Grid
             GridView.count(
@@ -394,7 +399,7 @@ class PlayerDetailSheet extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                pieceName.toUpperCase(),
+                AppLocalizations.of(context)!.upper(pieceName),
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,

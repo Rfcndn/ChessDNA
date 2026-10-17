@@ -4,10 +4,10 @@ import '../l10n/app_localizations.dart';
 import '../models/analysis_stats.dart';
 import '../theme/app_colors.dart';
 
-class AICoachCard extends StatelessWidget {
+class CoachCard extends StatelessWidget {
   final CoachInsight insight;
 
-  const AICoachCard({super.key, required this.insight});
+  const CoachCard({super.key, required this.insight});
 
   void _launchPuzzle() async {
     final url =
