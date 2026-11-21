@@ -59,15 +59,24 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
 
   /// Shows the connected Lichess account without asking for its name again:
   /// from a saved analysis when there is a recent one, otherwise by running
-  /// the analysis.
+  /// the analysis. When the account changes or is disconnected, the player
+  /// that was shown for the old account is removed.
   void _maybeAutoLoad() {
     final username = _repo.of(GamePlatform.lichess).username;
-    if (!mounted || username == null || !_savedLoaded) return;
-    final key = username.toLowerCase();
-    if (_autoTriedFor == key || _players.isNotEmpty || _loadingStatus != null) {
-      return;
-    }
+    if (!mounted || !_savedLoaded) return;
+    final key = username?.toLowerCase();
+    if (_autoTriedFor == key) return;
+    if (_loadingStatus != null) return; // retried when the analysis ends
+
+    final previous = _autoTriedFor;
     _autoTriedFor = key;
+    setState(() {
+      _autoFailed = false;
+      if (previous != null) {
+        _players.removeWhere((p) => p.username.toLowerCase() == previous);
+      }
+    });
+    if (username == null || _players.isNotEmpty) return;
 
     final recent = _savedPlayers.where((p) =>
         p.username.toLowerCase() == key &&
@@ -158,7 +167,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         _showError(l10n.translate(e.l10nKey));
       }
     } finally {
-      if (mounted) setState(() => _loadingStatus = null);
+      if (mounted) {
+        setState(() => _loadingStatus = null);
+        _maybeAutoLoad();
+      }
     }
   }
 

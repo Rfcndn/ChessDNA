@@ -78,6 +78,30 @@ class StorageService {
     await prefs.remove(_accountKey(platform));
   }
 
+  /// Last profile fetched for an account, so ratings show without a network.
+  String _profileKey(String platform) => 'profile_${_accountKey(platform)}';
+
+  Future<Map<String, dynamic>?> getCachedProfile(String platform) async {
+    final prefs = await SharedPreferences.getInstance();
+    final body = prefs.getString(_profileKey(platform));
+    if (body == null) return null;
+    try {
+      return jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveCachedProfile(
+      String platform, Map<String, dynamic>? profile) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (profile == null) {
+      await prefs.remove(_profileKey(platform));
+    } else {
+      await prefs.setString(_profileKey(platform), jsonEncode(profile));
+    }
+  }
+
   // -------------------------------------------------------------- game cache
 
   Future<Directory> _dir(String name) async {
@@ -156,7 +180,10 @@ class StorageService {
       String gameId, Map<int, Map<String, dynamic>> analysis) async {
     final jsonMap = analysis.map((k, v) => MapEntry(k.toString(), v));
     final file = await _analysisFile(gameId);
-    await file.writeAsString(jsonEncode(jsonMap), flush: true);
+    // Write beside the file and rename, so a reader never sees half a file.
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(jsonEncode(jsonMap), flush: true);
+    await tmp.rename(file.path);
     await _trimAnalysisFiles();
   }
 

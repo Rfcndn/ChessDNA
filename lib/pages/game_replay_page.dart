@@ -1163,7 +1163,10 @@ class _GameReplayPageState extends State<GameReplayPage>
                 const SizedBox(height: AppSpacing.sm),
                 SizedBox(
                   width: double.infinity,
-                  height: 64,
+                  // Without data only a one-line hint is shown, which leaves
+                  // more room for the board on small screens.
+                  height:
+                      _analysis.isEmpty && _cachedAnalysis.isEmpty ? 32 : 64,
                   child: EvaluationChart(
                     // Engine results override the server analysis.
                     analysisData: {..._analysis.asMap(), ..._cachedAnalysis},

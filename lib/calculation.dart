@@ -443,8 +443,11 @@ class ChessValueCalculator {
       if ((i & 0x88) != 0) continue;
       final piece = board[i];
       if (piece == null || piece.color != color) continue;
-      final rank = i >> 4;
-      final file = i & 15;
+      // The map is drawn from the player's side: games played as black are
+      // rotated, otherwise both colours' home squares would blur together.
+      final black = color == chess_lib.Color.BLACK;
+      final rank = black ? 7 - (i >> 4) : i >> 4;
+      final file = black ? 7 - (i & 15) : i & 15;
       stats.pieceStats[piece.type.name]!.heatmap[(7 - rank) * 8 + file]++;
     }
   }

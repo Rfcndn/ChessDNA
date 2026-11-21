@@ -93,7 +93,9 @@ class GameRepository extends ChangeNotifier {
     await Future.wait(GamePlatform.values.map((p) async {
       final username = await _storage.getAccount(p.label);
       if (username == null) return;
-      final state = of(p)..username = username;
+      final state = of(p)
+        ..username = username
+        ..profile = await _storage.getCachedProfile(p.label);
       final cached = await _storage.getCachedGames(p.label, username);
       // Chess.com caches from before ECO codes were kept are refetched.
       final outdated = p == GamePlatform.chessCom &&
@@ -132,6 +134,7 @@ class GameRepository extends ChangeNotifier {
         ..profile = profile
         ..games = cached;
       await _storage.setAccount(platform.label, username);
+      await _storage.saveCachedProfile(platform.label, profile);
       if (previous != null &&
           previous.toLowerCase() != username.toLowerCase()) {
         await _storage.clearCachedGames(platform.label, previous);
@@ -158,6 +161,7 @@ class GameRepository extends ChangeNotifier {
     _states[platform] = PlatformState();
     notifyListeners();
     await _storage.clearAccount(platform.label);
+    await _storage.saveCachedProfile(platform.label, null);
     if (username != null) {
       await _storage.clearCachedGames(platform.label, username);
     }
@@ -183,6 +187,8 @@ class GameRepository extends ChangeNotifier {
       if (state.username != username) return 0; // switched meanwhile
       final fresh = results[1] as List<Map<String, dynamic>>;
       final before = state.games.length;
+      await _storage.saveCachedProfile(
+          platform.label, results[0] as Map<String, dynamic>?);
       state
         ..profile = results[0] as Map<String, dynamic>?
         ..games = _merge(fresh, state.games);

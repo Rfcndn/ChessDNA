@@ -330,9 +330,15 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildRatingRow(Map<String, dynamic>? stats, GamePlatform platform) {
-    int? rating(String speed) => platform == GamePlatform.lichess
-        ? (stats?['perfs']?[speed]?['rating'] as num?)?.toInt()
-        : (stats?['chess_$speed']?['last']?['rating'] as num?)?.toInt();
+    int? rating(String speed) {
+      if (platform == GamePlatform.lichess) {
+        final perf = stats?['perfs']?[speed];
+        // Lichess reports a default 1500 for time controls never played.
+        if (perf is! Map || (perf['games'] as num? ?? 0) == 0) return null;
+        return (perf['rating'] as num?)?.toInt();
+      }
+      return (stats?['chess_$speed']?['last']?['rating'] as num?)?.toInt();
+    }
 
     return Row(
       children: [

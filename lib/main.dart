@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/app_localizations.dart';
@@ -13,6 +14,9 @@ import 'theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // The layouts are built for a phone held upright; the review screen in
+  // particular has no room for its board in landscape.
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   StockfishService().init();
   GameRepository.instance.init();
   runApp(const MyApp());

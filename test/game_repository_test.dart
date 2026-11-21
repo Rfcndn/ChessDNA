@@ -84,6 +84,20 @@ class MemoryStorage extends StorageService {
       cache.remove('$platform:$username');
   @override
   Future<void> removeLegacyAnalysis() async {}
+
+  final Map<String, Map<String, dynamic>> profiles = {};
+  @override
+  Future<Map<String, dynamic>?> getCachedProfile(String platform) async =>
+      profiles[platform];
+  @override
+  Future<void> saveCachedProfile(
+      String platform, Map<String, dynamic>? profile) async {
+    if (profile == null) {
+      profiles.remove(platform);
+    } else {
+      profiles[platform] = profile;
+    }
+  }
 }
 
 void main() {
@@ -238,5 +252,19 @@ void main() {
     expect(ChessComService.archiveIsAfter('$base/2026/10', until), isFalse);
     expect(ChessComService.archiveIsAfter('$base/2025/12', until), isFalse);
     expect(ChessComService.archiveIsAfter('$base/odd', until), isFalse);
+  });
+
+  test('the profile is restored from disk before the network answers',
+      () async {
+    await repo.connect(GamePlatform.lichess, 'me');
+    final restored = GameRepository(
+        lichess: FakeLichess()..missing = true,
+        chessCom: chessCom,
+        storage: storage);
+    await restored.init();
+    expect(restored.of(GamePlatform.lichess).profile, {'username': 'me'});
+
+    await restored.disconnect(GamePlatform.lichess);
+    expect(storage.profiles, isEmpty);
   });
 }
