@@ -57,6 +57,8 @@ Only derived statistics are shipped; no games are bundled.
 | `lib/pages/` | Dashboard, games list, replay, DNA tabs, about |
 | `tool/` | Grandmaster profile builder |
 | `docs/` | Privacy policy (GitHub Pages) |
+| `fastlane/metadata/android/` | Google Play listing texts and graphics |
+| `YAYIN_REHBERI.md` | Release checklist (Turkish) |
 
 ## License
 

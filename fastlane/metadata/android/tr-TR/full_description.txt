@@ -1,0 +1,20 @@
+Hangi büyükusta gibi oynuyorsun?
+
+ChessDNA, Lichess ve Chess.com oyunlarını okuyup oyun tarzını ortaya çıkarır.
+
+♟ STİL DNA'SI
+Keskinlik, profilaksi, at karakolları, kale aktivitesi gibi 12 parametreyle oyun tarzını ölçer; seni Agresif Taktikçi, Pozisyonel Stratejist, Savunma Ustası, Oyun Sonu Virtüözü veya Evrensel Oyuncu olarak tanımlar ve sana en çok benzeyen büyükustaları gösterir.
+
+♞ TAŞ DNA'SI
+Motor değerlendirmeleriyle her taşı ne kadar iyi kullandığını ölçer. Gladyatör, Kurban, Maratoncu gibi eğlenceli istatistikler ve kişisel koç ipucu.
+
+♜ TÜM OYUNLARIN TEK YERDE
+Lichess ve Chess.com oyunların, puanların ve haftalık aktiviten bir arada. Yerleşik Stockfish motoruyla oyunlarını tekrar izle.
+
+✓ Hesap gerekmez, sadece kullanıcı adın
+✓ Reklam yok, takip yok; veriler cihazında kalır
+✓ Ücretsiz ve açık kaynak (GPL v3)
+
+ChessDNA bağımsız bir projedir; Lichess veya Chess.com ile bağlantılı değildir ve onlar tarafından desteklenmemektedir. Yalnızca girdiğin kullanıcı adlarının herkese açık oyun verilerini okur.
+
+Kaynak kod: https://github.com/Rfcndn/ChessDNA
