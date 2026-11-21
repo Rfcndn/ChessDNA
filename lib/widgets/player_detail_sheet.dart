@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import '../models/player_data.dart';
 import '../models/analysis_stats.dart';
 import '../l10n/app_localizations.dart';
@@ -66,197 +67,208 @@ class PlayerDetailSheet extends StatelessWidget {
     final marathoner = stats.marathoner;
     final assassin = stats.assassin;
 
+    final text = Theme.of(context).textTheme;
+    // The name and the close button stay in place; only the content scrolls.
     return Container(
-      padding: const EdgeInsets.all(24),
       decoration: const BoxDecoration(
-        color: Color(0xFF1E1E1E),
+        color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    player.name,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    overflow: TextOverflow.ellipsis, // Prevent overflow
-                  ),
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(player.username,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleLarge),
+                    const SizedBox(height: 2),
+                    Text(
+                        "${AppLocalizations.of(context)!.translate('analysed_games_count')}: ${player.gameCount}",
+                        style: text.bodySmall),
+                  ],
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.grey),
-                  onPressed: () => Navigator.pop(context),
-                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close_rounded,
+                    color: AppColors.textSecondary),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+            child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (player.coachInsight != null) ...[
+                CoachCard(insight: player.coachInsight!),
+                const SizedBox(height: 20),
               ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              "${AppLocalizations.of(context)!.translate('analysed_games_count')}: ${player.gameCount}",
-              style: const TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 20),
-            if (player.coachInsight != null) ...[
-              CoachCard(insight: player.coachInsight!),
+
+              // Fun Stats Grid
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                // Taller cells when the system font is enlarged.
+                childAspectRatio: 1.25 /
+                    MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
+                crossAxisSpacing: 16,
+                mainAxisSpacing: 16,
+                children: [
+                  _buildStatCard(
+                    context: context,
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_gladiator'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_gladiator_sub'),
+                    icon: Icons.api, // Sword-like
+                    color: Colors.orangeAccent,
+                    kind: _StatKind.gladiator,
+                    stat: gladiator,
+                    valueLabel:
+                        "${gladiator.captureCount} ${AppLocalizations.of(context)!.translate('captures_suffix')}",
+                    sourceMap: stats.pieceStats,
+                  ),
+                  _buildStatCard(
+                    context: context,
+                    title:
+                        AppLocalizations.of(context)!.translate('stat_victim'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_victim_sub'),
+                    icon: Icons.heart_broken,
+                    color: Colors.redAccent,
+                    kind: _StatKind.victim,
+                    stat: victim,
+                    valueLabel:
+                        "${victim.victimCount} ${AppLocalizations.of(context)!.translate('deaths_suffix')}",
+                    sourceMap: stats.pieceStats,
+                  ),
+                  _buildStatCard(
+                    context: context,
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_marathoner'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_marathoner_sub'),
+                    icon: Icons.directions_run,
+                    color: Colors.blueAccent,
+                    kind: _StatKind.marathoner,
+                    stat: marathoner,
+                    valueLabel:
+                        "${marathoner.moveCount} ${AppLocalizations.of(context)!.translate('moves_suffix')}",
+                    sourceMap: stats.pieceStats,
+                  ),
+                  _buildStatCard(
+                    context: context,
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_assassin'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_assassin_sub'),
+                    icon: Icons.gps_fixed, // Target
+                    color: Colors.purpleAccent,
+                    kind: _StatKind.assassin,
+                    stat: assassin,
+                    valueLabel:
+                        "${assassin.checkmateCount} ${AppLocalizations.of(context)!.translate('mates_suffix')}",
+                    sourceMap: stats.pieceStats,
+                  ),
+                  _buildStatCard(
+                    context: context,
+                    title:
+                        AppLocalizations.of(context)!.translate('stat_enemy'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_enemy_sub'),
+                    icon: Icons.warning_amber_rounded,
+                    color: Colors.deepOrangeAccent,
+                    kind: _StatKind.enemy,
+                    stat: stats.enemy,
+                    valueLabel:
+                        "${stats.enemy.checkmateCount} ${AppLocalizations.of(context)!.translate('mated_by_suffix')}",
+                    sourceMap: stats.enemyStats,
+                  ),
+                  _buildGenericStatCard(
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_time_master'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_time_master_sub'),
+                    icon: Icons.timer,
+                    color: Colors.cyanAccent,
+                    mainText:
+                        "${stats.winsByFlag} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByFlag} ${AppLocalizations.of(context)!.translate('losses_short')}",
+                    footerText: _calcPercentage(
+                        context, stats.winsByFlag, stats.lossesByFlag),
+                  ),
+                  _buildGenericStatCard(
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_resignation'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_resignation_sub'),
+                    icon: Icons.flag,
+                    color: Colors.pinkAccent,
+                    mainText:
+                        "${stats.winsByResign} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByResign} ${AppLocalizations.of(context)!.translate('losses_short')}",
+                    footerText: _calcPercentage(
+                        context, stats.winsByResign, stats.lossesByResign),
+                  ),
+                  _buildGenericStatCard(
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_best_moves'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_best_moves_sub'),
+                    icon: Icons.trending_up,
+                    color: Colors.greenAccent,
+                    mainText: stats.mostFrequentMove.key,
+                    footerText:
+                        "${stats.mostFrequentMove.value} ${AppLocalizations.of(context)!.translate('times_suffix')}",
+                    onTap: () => _showRanking(
+                        context,
+                        _StatKind.bestMoves,
+                        AppLocalizations.of(context)!
+                            .translate('stat_best_moves'),
+                        stats.pieceStats,
+                        Colors.greenAccent,
+                        Icons.trending_up,
+                        showMoves: true),
+                  ),
+                  _buildGenericStatCard(
+                    title:
+                        AppLocalizations.of(context)!.translate('stat_opening'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_opening_sub'),
+                    icon: Icons.book,
+                    color: Colors.amberAccent,
+                    mainText: _getTopOpening(context, stats),
+                    footerText: _getTopOpeningCount(context, stats),
+                  ),
+                  _buildGenericStatCard(
+                    title: AppLocalizations.of(context)!
+                        .translate('stat_comeback'),
+                    subtitle: AppLocalizations.of(context)!
+                        .translate('stat_comeback_sub'),
+                    icon: Icons.replay_circle_filled, // Comeback icon
+                    color: Colors.tealAccent,
+                    mainText:
+                        "${stats.comebackWins} ${AppLocalizations.of(context)!.translate('wins_label')}",
+                    footerText:
+                        AppLocalizations.of(context)!.translate('from_losing'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 20),
             ],
-
-            // Fun Stats Grid
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.25,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              children: [
-                _buildStatCard(
-                  context: context,
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_gladiator'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_gladiator_sub'),
-                  icon: Icons.api, // Sword-like
-                  color: Colors.orangeAccent,
-                  kind: _StatKind.gladiator,
-                  stat: gladiator,
-                  valueLabel:
-                      "${gladiator.captureCount} ${AppLocalizations.of(context)!.translate('captures_suffix')}",
-                  sourceMap: stats.pieceStats,
-                ),
-                _buildStatCard(
-                  context: context,
-                  title: AppLocalizations.of(context)!.translate('stat_victim'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_victim_sub'),
-                  icon: Icons.heart_broken,
-                  color: Colors.redAccent,
-                  kind: _StatKind.victim,
-                  stat: victim,
-                  valueLabel:
-                      "${victim.victimCount} ${AppLocalizations.of(context)!.translate('deaths_suffix')}",
-                  sourceMap: stats.pieceStats,
-                ),
-                _buildStatCard(
-                  context: context,
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_marathoner'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_marathoner_sub'),
-                  icon: Icons.directions_run,
-                  color: Colors.blueAccent,
-                  kind: _StatKind.marathoner,
-                  stat: marathoner,
-                  valueLabel:
-                      "${marathoner.moveCount} ${AppLocalizations.of(context)!.translate('moves_suffix')}",
-                  sourceMap: stats.pieceStats,
-                ),
-                _buildStatCard(
-                  context: context,
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_assassin'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_assassin_sub'),
-                  icon: Icons.gps_fixed, // Target
-                  color: Colors.purpleAccent,
-                  kind: _StatKind.assassin,
-                  stat: assassin,
-                  valueLabel:
-                      "${assassin.checkmateCount} ${AppLocalizations.of(context)!.translate('mates_suffix')}",
-                  sourceMap: stats.pieceStats,
-                ),
-                _buildStatCard(
-                  context: context,
-                  title: AppLocalizations.of(context)!.translate('stat_enemy'),
-                  subtitle:
-                      AppLocalizations.of(context)!.translate('stat_enemy_sub'),
-                  icon: Icons.warning_amber_rounded,
-                  color: Colors.deepOrangeAccent,
-                  kind: _StatKind.enemy,
-                  stat: stats.enemy,
-                  valueLabel:
-                      "${stats.enemy.checkmateCount} ${AppLocalizations.of(context)!.translate('mated_by_suffix')}",
-                  sourceMap: stats.enemyStats,
-                ),
-                _buildGenericStatCard(
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_time_master'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_time_master_sub'),
-                  icon: Icons.timer,
-                  color: Colors.cyanAccent,
-                  mainText:
-                      "${stats.winsByFlag} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByFlag} ${AppLocalizations.of(context)!.translate('losses_short')}",
-                  footerText: _calcPercentage(
-                      context, stats.winsByFlag, stats.lossesByFlag),
-                ),
-                _buildGenericStatCard(
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_resignation'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_resignation_sub'),
-                  icon: Icons.flag,
-                  color: Colors.pinkAccent,
-                  mainText:
-                      "${stats.winsByResign} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByResign} ${AppLocalizations.of(context)!.translate('losses_short')}",
-                  footerText: _calcPercentage(
-                      context, stats.winsByResign, stats.lossesByResign),
-                ),
-                _buildGenericStatCard(
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_best_moves'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_best_moves_sub'),
-                  icon: Icons.trending_up,
-                  color: Colors.greenAccent,
-                  mainText: stats.mostFrequentMove.key,
-                  footerText:
-                      "${stats.mostFrequentMove.value} ${AppLocalizations.of(context)!.translate('times_suffix')}",
-                  onTap: () => _showRanking(
-                      context,
-                      _StatKind.bestMoves,
-                      AppLocalizations.of(context)!
-                          .translate('stat_best_moves'),
-                      stats.pieceStats,
-                      Colors.greenAccent,
-                      Icons.trending_up,
-                      showMoves: true),
-                ),
-                _buildGenericStatCard(
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_opening'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_opening_sub'),
-                  icon: Icons.book,
-                  color: Colors.amberAccent,
-                  mainText: _getTopOpening(context, stats),
-                  footerText: _getTopOpeningCount(context, stats),
-                ),
-                _buildGenericStatCard(
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_comeback'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_comeback_sub'),
-                  icon: Icons.replay_circle_filled, // Comeback icon
-                  color: Colors.tealAccent,
-                  mainText:
-                      "${stats.comebackWins} ${AppLocalizations.of(context)!.translate('wins_label')}",
-                  footerText:
-                      AppLocalizations.of(context)!.translate('from_losing'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
+          ),
+        )),
+      ]),
     );
   }
 
@@ -285,9 +297,9 @@ class PlayerDetailSheet extends StatelessWidget {
     Widget card = Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: AppColors.surfaceHigh,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+        border: Border.all(color: AppColors.outline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,14 +371,13 @@ class PlayerDetailSheet extends StatelessWidget {
     double perGame = player.gameCount > 0 ? rawValue / player.gameCount : 0.0;
 
     return GestureDetector(
-      onTap: () =>
-          _showRanking(context, kind, title, sourceMap, color, icon),
+      onTap: () => _showRanking(context, kind, title, sourceMap, color, icon),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.05),
+          color: AppColors.surfaceHigh,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
+          border: Border.all(color: AppColors.outline),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -424,13 +435,8 @@ class PlayerDetailSheet extends StatelessWidget {
     );
   }
 
-  void _showRanking(
-      BuildContext context,
-      _StatKind kind,
-      String title,
-      Map<String, PieceStatDetail> statsMap,
-      Color color,
-      IconData icon,
+  void _showRanking(BuildContext context, _StatKind kind, String title,
+      Map<String, PieceStatDetail> statsMap, Color color, IconData icon,
       {bool showMoves = false}) {
     final selector = kind.value;
     // 1. Get all stats
@@ -588,7 +594,8 @@ class PlayerDetailSheet extends StatelessWidget {
                                 Text(
                                   "($val)", // Raw count
                                   style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.5),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.5),
                                       fontSize: 12),
                                 ),
                               ],
@@ -725,7 +732,8 @@ class PlayerDetailSheet extends StatelessWidget {
                 return Container(
                   decoration: BoxDecoration(
                     color: Colors.white, // Completely white squares
-                    border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
+                    border:
+                        Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                   ),
                   child: Container(
                     color: heatColor,

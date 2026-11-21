@@ -10,6 +10,10 @@ import '../calculation.dart';
 import '../widgets/analysis_radar_chart.dart';
 import '../widgets/player_detail_sheet.dart';
 import '../l10n/app_localizations.dart';
+import '../services/game_repository.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
 
 class AnalysisComparePage extends StatefulWidget {
   const AnalysisComparePage({super.key});
@@ -28,10 +32,51 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   List<PlayerData> _savedPlayers = [];
   bool _showAbsolute = false;
 
+  final GameRepository _repo = GameRepository.instance;
+
+  /// Lichess username the automatic analysis already ran for.
+  String? _autoTriedFor;
+  bool _savedLoaded = false;
+
+  /// The connected account has no analysed games to build a chart from.
+  bool _autoFailed = false;
+
   @override
   void initState() {
     super.initState();
-    _loadSavedPlayers();
+    _repo.addListener(_maybeAutoLoad);
+    _loadSavedPlayers().then((_) {
+      _savedLoaded = true;
+      _maybeAutoLoad();
+    });
+  }
+
+  @override
+  void dispose() {
+    _repo.removeListener(_maybeAutoLoad);
+    super.dispose();
+  }
+
+  /// Shows the connected Lichess account without asking for its name again:
+  /// from a saved analysis when there is a recent one, otherwise by running
+  /// the analysis.
+  void _maybeAutoLoad() {
+    final username = _repo.of(GamePlatform.lichess).username;
+    if (!mounted || username == null || !_savedLoaded) return;
+    final key = username.toLowerCase();
+    if (_autoTriedFor == key || _players.isNotEmpty || _loadingStatus != null) {
+      return;
+    }
+    _autoTriedFor = key;
+
+    final recent = _savedPlayers.where((p) =>
+        p.username.toLowerCase() == key &&
+        DateTime.now().difference(p.timestamp) < const Duration(days: 7));
+    if (recent.isNotEmpty) {
+      _addFromSaved(recent.first);
+    } else {
+      _analyzePlayer(username, auto: true);
+    }
   }
 
   Future<void> _loadSavedPlayers() async {
@@ -51,7 +96,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     if (request != null) _analyzePlayer(request.$1, count: request.$2);
   }
 
-  Future<void> _analyzePlayer(String username, {int count = 50}) async {
+  Future<void> _analyzePlayer(String username,
+      {int count = 50, bool auto = false}) async {
     final l10n = AppLocalizations.of(context)!;
     if (_loadingStatus != null) return; // one analysis at a time
     if (_players.length >= 5) {
@@ -74,8 +120,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
           username: username, count: count, onlyAnalysed: true);
       if (!mounted) return;
 
-      final processedGames =
-          _chessCalculation.processGames(rawGames, username);
+      final processedGames = _chessCalculation.processGames(rawGames, username);
       if (processedGames.isEmpty) {
         throw const AppException(AppErrorCode.noGames);
       }
@@ -91,8 +136,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
 
       final newPlayer = PlayerData(
         username: username,
-        strengthData: PieceStrengthData(result.strengthValues,
-            result.absoluteValues, result.sampleCounts),
+        strengthData: PieceStrengthData(
+            result.strengthValues, result.absoluteValues, result.sampleCounts),
         stats: result.stats,
         coachInsight: result.coachInsight,
         color: _getAvailableColor(),
@@ -103,8 +148,15 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       setState(() => _players.add(newPlayer));
       await _storageService.saveToFavorites(newPlayer);
       await _loadSavedPlayers();
+      _autoFailed = false;
     } on AppException catch (e) {
-      _showError(l10n.translate(e.l10nKey));
+      // An automatic run explains itself in the empty state instead of
+      // interrupting with an error.
+      if (auto) {
+        if (mounted) setState(() => _autoFailed = true);
+      } else if (mounted) {
+        _showError(l10n.translate(e.l10nKey));
+      }
     } finally {
       if (mounted) setState(() => _loadingStatus = null);
     }
@@ -115,8 +167,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       _showError(AppLocalizations.of(context)!.translate('max_players_error'));
       return;
     }
-    if (_players.any(
-        (p) => p.username.toLowerCase() == data.username.toLowerCase())) {
+    if (_players
+        .any((p) => p.username.toLowerCase() == data.username.toLowerCase())) {
       return;
     }
 
@@ -159,235 +211,203 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     return Colors.white;
   }
 
+  void _showDetails(PlayerData player) {
+    showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => PlayerDetailSheet(player: player));
+  }
+
   void _showSavedPlayersSheet() {
+    final l10n = AppLocalizations.of(context)!;
+    final dateFormat =
+        DateFormat.yMMMd(Localizations.localeOf(context).toString());
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1E1E1E),
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          height: MediaQuery.of(context).size.height * 0.6,
-          child: Column(
-            children: [
-              Text(AppLocalizations.of(context)!.translate('saved_profiles'),
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              Expanded(
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.6,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.sm),
+                  child: Text(l10n.translate('saved_profiles'),
+                      style: Theme.of(context).textTheme.titleLarge),
+                ),
+                Expanded(
                   child: _savedPlayers.isEmpty
-                      ? Center(
-                          child: Text(
-                              AppLocalizations.of(context)!
-                                  .translate('no_saved_profiles'),
-                              style: const TextStyle(color: Colors.grey)))
+                      ? EmptyState(
+                          icon: Icons.bookmark_border_rounded,
+                          title: l10n.translate('no_saved_profiles'))
                       : ListView.builder(
                           itemCount: _savedPlayers.length,
                           itemBuilder: (ctx, index) {
                             final p = _savedPlayers[index];
                             return ListTile(
-                              leading: Icon(Icons.person, color: p.color),
-                              title: Text(p.name,
-                                  style: const TextStyle(color: Colors.white)),
+                              contentPadding: const EdgeInsets.only(
+                                  left: AppSpacing.xl, right: AppSpacing.sm),
+                              title: Text(p.username,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
                               subtitle: Text(
-                                  DateFormat('dd.MM.yyyy').format(p.timestamp),
-                                  style: const TextStyle(color: Colors.grey)),
+                                  '${l10n.translate('games_count').replaceAll('{n}', '${p.gameCount}')} · ${dateFormat.format(p.timestamp)}',
+                                  style: Theme.of(context).textTheme.bodySmall),
+                              onTap: () {
+                                _addFromSaved(p);
+                                Navigator.pop(ctx);
+                              },
                               trailing: IconButton(
-                                icon: const Icon(Icons.add_circle,
-                                    color: Color(0xFF00E5FF)),
-                                onPressed: () {
-                                  _addFromSaved(p);
-                                  Navigator.pop(ctx);
+                                tooltip: l10n.translate('delete'),
+                                icon: const Icon(Icons.delete_outline,
+                                    color: AppColors.textSecondary),
+                                onPressed: () async {
+                                  await _storageService.deleteFromSaved(p);
+                                  await _loadSavedPlayers();
+                                  setSheetState(() {});
                                 },
                               ),
                             );
                           },
-                        ))
-            ],
+                        ),
+                ),
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+      SnackBar(
+          content: Text(message, style: const TextStyle(color: Colors.black)),
+          backgroundColor: AppColors.error),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final l10n = AppLocalizations.of(context)!;
+    final text = Theme.of(context).textTheme;
+    final busy = _loadingStatus != null;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl),
       children: [
-        // Header
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                  AppLocalizations.of(context)!
-                      .translate('power_analysis_compare'),
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold)),
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.favorite, color: Colors.pinkAccent),
-                    onPressed: _showSavedPlayersSheet,
-                    tooltip: AppLocalizations.of(context)!.translate('saved'),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add, color: Color(0xFF00E5FF)),
-                    onPressed:
-                        _loadingStatus == null ? _showAddPlayerDialog : null,
-                    tooltip:
-                        AppLocalizations.of(context)!.translate('add_player'),
-                  ),
-                ],
-              )
-            ],
-          ),
-        ),
-
-        if (_loadingStatus != null)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: LinearProgressIndicator(
-                backgroundColor: Colors.white10, color: Color(0xFF00E5FF)),
-          ),
-        if (_loadingStatus != null)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(_loadingStatus!,
-                style: const TextStyle(color: Color(0xFF00E5FF), fontSize: 12)),
-          ),
-
-        // Chart
-        if (_players.isNotEmpty)
-          SizedBox(
-            height: MediaQuery.of(context).size.height * 0.35,
-            child: AnalysisRadarChart(
-              players: _players,
-              showAbsolute: _showAbsolute,
-              onToggleChanged: (val) => setState(() => _showAbsolute = val),
+        Row(
+          children: [
+            Expanded(
+              child: Text(l10n.translate('power_analysis_compare'),
+                  style: text.titleMedium),
             ),
-          )
-        else
-          Expanded(
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.radar, size: 64, color: Colors.white10),
-                  const SizedBox(height: 16),
-                  Text(
-                      AppLocalizations.of(context)!
-                          .translate('add_player_hint'),
-                      style: const TextStyle(color: Colors.grey)),
-                  Text(
-                      AppLocalizations.of(context)!
-                          .translate('only_lichess_hint'),
-                      style: const TextStyle(color: Colors.grey, fontSize: 10)),
-                ],
+            IconButton(
+              icon: const Icon(Icons.bookmark_border_rounded),
+              color: AppColors.textSecondary,
+              onPressed: _showSavedPlayersSheet,
+              tooltip: l10n.translate('saved'),
+            ),
+            IconButton(
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              color: AppColors.primary,
+              disabledColor: AppColors.textMuted,
+              onPressed: busy ? null : _showAddPlayerDialog,
+              tooltip: l10n.translate('add_player'),
+            ),
+          ],
+        ),
+        Text(l10n.translate('piece_dna_intro'),
+            style: text.bodySmall?.copyWith(height: 1.4)),
+        const SizedBox(height: AppSpacing.lg),
+        if (busy) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: AppSpacing.sm),
+          Text(_loadingStatus!, style: text.bodySmall),
+          const SizedBox(height: AppSpacing.lg),
+        ],
+        if (_players.isEmpty && !busy)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xl),
+            child: EmptyState(
+              icon: Icons.radar_rounded,
+              title: l10n.translate(
+                  _autoFailed ? 'piece_dna_no_analysis' : 'add_player_hint'),
+              message: l10n.translate('only_lichess_hint'),
+              actionLabel: l10n.translate('add_player'),
+              onAction: _showAddPlayerDialog,
+            ),
+          ),
+        if (_players.isNotEmpty) ...[
+          AppCard(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: SizedBox(
+              height: 320,
+              child: AnalysisRadarChart(
+                players: _players,
+                showAbsolute: _showAbsolute,
+                onToggleChanged: (val) => setState(() => _showAbsolute = val),
               ),
             ),
           ),
-
-        // List
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: _players.length,
-            itemBuilder: (context, index) {
-              final player = _players[index];
-              return _buildPlayerCard(player);
-            },
-          ),
-        ),
+          const SizedBox(height: AppSpacing.md),
+          for (final player in _players) ...[
+            _buildPlayerCard(player),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+        ],
       ],
     );
   }
 
   Widget _buildPlayerCard(PlayerData player) {
-    // Reusing similar design but simplified
-    final dateStr = DateFormat('dd.MM HH:mm').format(player.timestamp);
+    final l10n = AppLocalizations.of(context)!;
+    final text = Theme.of(context).textTheme;
+    final date = DateFormat.MMMd(Localizations.localeOf(context).toString())
+        .format(player.timestamp);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: player.color.withValues(alpha: 0.5)),
-      ),
-      child: Column(
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
+      onTap: player.stats == null ? null : () => _showDetails(player),
+      child: Row(
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                  backgroundColor: player.color,
-                  radius: 16,
-                  child:
-                      const Icon(Icons.person, color: Colors.black, size: 20)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(player.name,
-                        style: TextStyle(
-                            color: player.color,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16)),
-                    Text(
-                        "${AppLocalizations.of(context)!.translate('games_prefix')}: ${player.gameCount} | $dateStr",
-                        style:
-                            TextStyle(color: Colors.grey[400], fontSize: 11)),
-                  ],
-                ),
-              ),
-              IconButton(
-                  onPressed: () {
-                    showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => PlayerDetailSheet(player: player));
-                  },
-                  icon: const Icon(Icons.info_outline, color: Colors.white60)),
-              IconButton(
-                  onPressed: () {
-                    setState(() => _players.remove(player));
-                  },
-                  icon: const Icon(Icons.close, color: Colors.redAccent)),
-            ],
+          Container(
+            width: 12,
+            height: 12,
+            decoration:
+                BoxDecoration(color: player.color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(player.username,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleSmall?.copyWith(fontSize: 15)),
+                const SizedBox(height: 2),
+                Text(
+                    '${l10n.translate('games_count').replaceAll('{n}', '${player.gameCount}')} · $date',
+                    style: text.bodySmall),
+              ],
+            ),
           ),
           if (player.stats != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 44, top: 4),
-                child: InkWell(
-                    onTap: () {
-                      showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) => PlayerDetailSheet(player: player));
-                    },
-                    child: Text(
-                        AppLocalizations.of(context)!.translate('details_link'),
-                        style: TextStyle(
-                            color: player.color,
-                            fontSize: 12,
-                            decoration: TextDecoration.underline))),
-              ),
-            )
+            Text(l10n.translate('details_link'),
+                style: text.labelLarge?.copyWith(color: AppColors.primary)),
+          IconButton(
+            tooltip: l10n.translate('remove'),
+            onPressed: () => setState(() => _players.remove(player)),
+            icon: const Icon(Icons.close_rounded,
+                color: AppColors.textSecondary, size: 20),
+          ),
         ],
       ),
     );
@@ -423,35 +443,35 @@ class _AddPlayerDialogState extends State<_AddPlayerDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    InputDecoration field(String label) => InputDecoration(
-          labelText: label,
-          labelStyle: TextStyle(color: Colors.grey[400]),
-        );
+    const fieldStyle = TextStyle(color: AppColors.textPrimary);
 
     return AlertDialog(
-      backgroundColor: const Color(0xFF1E1E1E),
-      title: Text(l10n.translate('add_player_lichess'),
-          style: const TextStyle(color: Colors.white)),
+      title: Text(l10n.translate('add_player_lichess')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l10n.translate('only_lichess_dialog'),
-              style: const TextStyle(color: Colors.grey, fontSize: 12)),
-          const SizedBox(height: 12),
+          Text(l10n.translate('only_lichess_dialog')),
+          const SizedBox(height: AppSpacing.lg),
           TextField(
             controller: _user,
             autofocus: true,
             autocorrect: false,
-            style: const TextStyle(color: Colors.white),
-            decoration: field(l10n.translate('lichess_username')),
+            enableSuggestions: false,
+            textInputAction: TextInputAction.next,
+            style: fieldStyle,
+            decoration:
+                InputDecoration(labelText: l10n.translate('lichess_username')),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           TextField(
             controller: _count,
             keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
-            style: const TextStyle(color: Colors.white),
-            decoration: field(l10n.translate('game_count_hint')),
+            style: fieldStyle,
+            decoration:
+                InputDecoration(labelText: l10n.translate('game_count_hint')),
           ),
         ],
       ),
@@ -459,13 +479,7 @@ class _AddPlayerDialogState extends State<_AddPlayerDialog> {
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(l10n.translate('cancel'))),
-        ElevatedButton(
-          onPressed: _submit,
-          style:
-              ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E5FF)),
-          child: Text(l10n.translate('add'),
-              style: const TextStyle(color: Colors.black)),
-        )
+        FilledButton(onPressed: _submit, child: Text(l10n.translate('add'))),
       ],
     );
   }

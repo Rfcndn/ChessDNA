@@ -135,3 +135,52 @@ class EmptyState extends StatelessWidget {
     );
   }
 }
+
+/// Pill used for filters; filled with the accent colour when selected.
+class AppChip extends StatelessWidget {
+  final bool selected;
+  final String label;
+  final VoidCallback onTap;
+  final Widget? leading;
+
+  const AppChip({
+    super.key,
+    required this.selected,
+    required this.label,
+    required this.onTap,
+    this.leading,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: AppSpacing.sm),
+      child: Material(
+        color: selected ? AppColors.primary : AppColors.surface,
+        shape: StadiumBorder(
+            side: BorderSide(
+                color: selected ? AppColors.primary : AppColors.outline)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (leading != null) ...[leading!, const SizedBox(width: 6)],
+                Text(label,
+                    maxLines: 1,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            selected ? Colors.black : AppColors.textPrimary)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

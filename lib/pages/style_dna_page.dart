@@ -7,6 +7,8 @@ import '../dna/style_matcher.dart';
 import '../l10n/app_localizations.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/platform_icon.dart';
 
 /// Playstyle DNA for the user's own accounts: style class, closest
@@ -71,7 +73,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
       builder: (context, _) {
         final connected = _connected;
         if (connected.isEmpty) {
-          return _message(Icons.person_off, _l10n.translate('style_connect_hint'));
+          return _message(
+              Icons.person_off, _l10n.translate('style_connect_hint'));
         }
         if (_source != null && !connected.contains(_source)) _source = null;
         final platforms = _source == null ? connected : [_source!];
@@ -84,20 +87,24 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
             Expanded(
               child: loading
                   ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.primary))
+                      child:
+                          CircularProgressIndicator(color: AppColors.primary))
                   : FutureBuilder<StyleResult?>(
                       future: _resultFor(platforms),
                       builder: (context, snap) {
                         if (snap.connectionState != ConnectionState.done) {
-                          return _message(Icons.biotech,
-                              _l10n.translate('style_computing'),
+                          return _message(
+                              Icons.biotech, _l10n.translate('style_computing'),
                               busy: true);
                         }
                         final result = snap.data;
                         if (result == null) {
-                          return _message(Icons.hourglass_empty,
-                              _l10n.translate('style_not_enough_games')
-                                  .replaceAll('{n}', '${StyleDnaService.minGames}'));
+                          return _message(
+                              Icons.hourglass_empty,
+                              _l10n
+                                  .translate('style_not_enough_games')
+                                  .replaceAll(
+                                      '{n}', '${StyleDnaService.minGames}'));
                         }
                         return _buildResult(result);
                       },
@@ -110,48 +117,41 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
   }
 
   Widget _sourceSelector(List<GamePlatform> connected) {
-    Widget chip(GamePlatform? p) {
-      final selected = _source == p;
-      return ChoiceChip(
-        avatar: p == null ? null : PlatformIcon(p, size: 16),
-        label: Text(p == null ? _l10n.translate('style_all_accounts') : p.label),
-        selected: selected,
-        onSelected: (_) => setState(() => _source = p),
-        selectedColor: AppColors.primary,
-        backgroundColor: AppColors.surfaceLight,
-        labelStyle: TextStyle(
-            color: selected ? Colors.black : Colors.white70,
-            fontWeight: FontWeight.bold),
-      );
-    }
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Row(children: [
-        chip(null),
-        for (final p in connected) ...[const SizedBox(width: 8), chip(p)],
-      ]),
+    return SizedBox(
+      height: 52,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+        children: [
+          AppChip(
+            selected: _source == null,
+            label: _l10n.translate('style_all_accounts'),
+            onTap: () => setState(() => _source = null),
+          ),
+          for (final p in connected)
+            AppChip(
+              selected: _source == p,
+              label: p.label,
+              leading: PlatformIcon(p,
+                  size: 15, color: _source == p ? Colors.black : null),
+              onTap: () => setState(() => _source = p),
+            ),
+        ],
+      ),
     );
   }
 
   Widget _message(IconData icon, String text, {bool busy = false}) {
+    if (!busy) return EmptyState(icon: icon, title: text);
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (busy)
-              const CircularProgressIndicator(color: AppColors.primary)
-            else
-              Icon(icon, size: 56, color: Colors.grey),
-            const SizedBox(height: 16),
-            Text(text,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70)),
-          ],
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: AppSpacing.lg),
+          Text(text, style: Theme.of(context).textTheme.bodyMedium),
+        ],
       ),
     );
   }
@@ -164,29 +164,33 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
         const SizedBox(height: 24),
         Text(_l10n.translate('style_similar_gms'),
             style: const TextStyle(
-                color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                color: AppColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         for (int i = 0; i < r.matches.length; i++) _gmCard(i + 1, r.matches[i]),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 24),
           child: Text(_l10n.translate('style_similarity_note'),
-              style: const TextStyle(color: Colors.white38, fontSize: 11)),
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
         ),
         Text(_l10n.translate('style_parameters'),
             style: const TextStyle(
-                color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                color: AppColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         Text(_l10n.translate('style_parameters_hint'),
-            style: const TextStyle(color: Colors.white38, fontSize: 12)),
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
         const SizedBox(height: 4),
         Text(_l10n.translate('style_time_control_note'),
-            style: const TextStyle(color: Colors.white38, fontSize: 12)),
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
         const SizedBox(height: 12),
         for (int i = 0; i < styleFeatureNames.length; i++)
           _featureRow(styleFeatureNames[i], r.percentiles[i]),
         const SizedBox(height: 16),
         Text(_l10n.translate('style_data_source'),
-            style: const TextStyle(color: Colors.white24, fontSize: 10)),
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
       ],
     );
   }
@@ -215,7 +219,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(_l10n.translate('style_your_style'),
-                        style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                        style: const TextStyle(
+                            color: AppColors.textSecondary, fontSize: 12)),
                     Text(_l10n.translate('style_${r.style.name}'),
                         style: TextStyle(
                             color: color,
@@ -228,17 +233,19 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
           ),
           const SizedBox(height: 12),
           Text(_l10n.translate('style_${r.style.name}_desc'),
-              style: const TextStyle(color: Colors.white70, height: 1.4)),
+              style:
+                  const TextStyle(color: AppColors.textSecondary, height: 1.4)),
           const SizedBox(height: 12),
           Text(
               _l10n
                   .translate('style_based_on')
                   .replaceAll('{n}', '${r.features.gamesAnalyzed}'),
-              style: const TextStyle(color: Colors.white38, fontSize: 12)),
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
           if (r.lowConfidence) ...[
             const SizedBox(height: 6),
             Row(children: [
-              const Icon(Icons.info_outline, size: 14, color: Colors.orangeAccent),
+              const Icon(Icons.info_outline,
+                  size: 14, color: AppColors.warning),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -246,7 +253,7 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                         .translate('style_low_confidence')
                         .replaceAll('{n}', '${StyleMatcher.minGames}'),
                     style: const TextStyle(
-                        color: Colors.orangeAccent, fontSize: 12)),
+                        color: AppColors.warning, fontSize: 12)),
               ),
             ]),
           ],
@@ -257,20 +264,19 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
 
   Widget _gmCard(int rank, GmMatch m) {
     final color = _styleColors[m.gm.style]!;
-    final percent = NumberFormat.percentPattern(
-            Localizations.localeOf(context).toString())
-        .format(m.similarity / 100);
-    return Card(
-      color: AppColors.surfaceLight,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
+    final percent =
+        NumberFormat.percentPattern(Localizations.localeOf(context).toString())
+            .format(m.similarity / 100);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppCard(
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
             CircleAvatar(
               radius: 18,
-              backgroundColor: rank == 1 ? AppColors.primary : Colors.white10,
+              backgroundColor:
+                  rank == 1 ? AppColors.primary : AppColors.surfaceHigh,
               child: Text('$rank',
                   style: TextStyle(
                       color: rank == 1 ? Colors.black : Colors.white,
@@ -299,8 +305,10 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                     child: LinearProgressIndicator(
                       value: m.similarity / 100,
                       minHeight: 6,
-                      backgroundColor: Colors.white10,
-                      color: rank == 1 ? AppColors.primary : Colors.white54,
+                      backgroundColor: AppColors.surfaceHigh,
+                      color: rank == 1
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
                     ),
                   ),
                 ],
@@ -333,7 +341,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
               children: [
                 Expanded(
                   child: Text(_l10n.translate('feat_$feature'),
-                      style: const TextStyle(color: Colors.white, fontSize: 14)),
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 14)),
                 ),
                 Text('$percent',
                     style: const TextStyle(
@@ -346,7 +355,7 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
               child: LinearProgressIndicator(
                 value: percentile,
                 minHeight: 6,
-                backgroundColor: Colors.white10,
+                backgroundColor: AppColors.surfaceHigh,
                 color: AppColors.primary,
               ),
             ),
@@ -354,7 +363,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
         ),
         children: [
           Text(_l10n.translate('feat_${feature}_desc'),
-              style: const TextStyle(color: Colors.white60, fontSize: 12)),
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 12)),
         ],
       ),
     );

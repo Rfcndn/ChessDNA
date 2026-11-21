@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
-import '../theme/app_colors.dart';
 import 'analysis_compare_page.dart';
 import 'style_dna_page.dart';
 
@@ -17,9 +16,6 @@ class DnaPage extends StatelessWidget {
       child: Column(
         children: [
           TabBar(
-            indicatorColor: AppColors.primary,
-            labelColor: AppColors.primary,
-            unselectedLabelColor: Colors.white54,
             tabs: [
               Tab(text: l10n.translate('dna_style_tab')),
               Tab(text: l10n.translate('dna_pieces_tab')),

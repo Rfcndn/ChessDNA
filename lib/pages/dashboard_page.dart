@@ -332,7 +332,7 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _ratingCell(String speed, int? rating) {
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.only(right: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
