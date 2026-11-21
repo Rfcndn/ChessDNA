@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
@@ -721,35 +723,19 @@ class PlayerDetailSheet extends StatelessWidget {
                 // Boost visibility
                 // Boost visibility
                 // User requested: Enhance distinction between low values. Use Shades.
-                Color heatColor = Colors.transparent;
-                if (maxFreq > 0 && freq > 0) {
-                  double ratio = freq / maxFreq;
-
-                  // Multi-stage Gradient using Red Shades for maximum contrast
-                  if (ratio <= 0.1) {
-                    // 0..0.1 -> Very faint to light pink (Shade 50-100)
-                    heatColor = Color.lerp(
-                        Colors.red.shade50, Colors.red.shade100, ratio * 10)!;
-                  } else if (ratio <= 0.4) {
-                    // 0.1..0.4 -> Light pink to Medium Red (Shade 100-400)
-                    heatColor = Color.lerp(Colors.red.shade100,
-                        Colors.red.shade400, (ratio - 0.1) / 0.3)!;
-                  } else {
-                    // 0.4..1.0 -> Medium to Deep Red (Shade 400-900)
-                    heatColor = Color.lerp(Colors.red.shade400,
-                        Colors.red.shade900, (ratio - 0.4) / 0.6)!;
-                  }
-                }
+                // Square root so rarely visited squares stay visible next
+                // to the piece's home squares.
+                final heatColor = freq > 0
+                    ? AppColors.primary.withValues(
+                        alpha: 0.1 + 0.9 * math.sqrt(freq / maxFreq))
+                    : Colors.transparent;
 
                 return Container(
                   decoration: BoxDecoration(
-                    color: Colors.white, // Completely white squares
-                    border:
-                        Border.all(color: Colors.grey.withValues(alpha: 0.2)),
+                    color: AppColors.background,
+                    border: Border.all(color: AppColors.outline, width: 0.5),
                   ),
-                  child: Container(
-                    color: heatColor,
-                  ),
+                  child: Container(color: heatColor),
                 );
               },
             ),
