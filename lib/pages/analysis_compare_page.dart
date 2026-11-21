@@ -16,7 +16,11 @@ import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 
 class AnalysisComparePage extends StatefulWidget {
-  const AnalysisComparePage({super.key});
+  /// Replaced in tests.
+  final LichessService? lichess;
+  final StorageService? storage;
+
+  const AnalysisComparePage({super.key, this.lichess, this.storage});
 
   @override
   State<AnalysisComparePage> createState() => _AnalysisComparePageState();
@@ -24,8 +28,9 @@ class AnalysisComparePage extends StatefulWidget {
 
 class _AnalysisComparePageState extends State<AnalysisComparePage> {
   final List<PlayerData> _players = [];
-  final StorageService _storageService = StorageService();
-  final LichessService _service = LichessService();
+  late final StorageService _storageService =
+      widget.storage ?? StorageService();
+  late final LichessService _service = widget.lichess ?? LichessService();
   final ChessCalculation _chessCalculation = ChessCalculation();
 
   String? _loadingStatus;

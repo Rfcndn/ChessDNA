@@ -44,8 +44,7 @@ void main() {
   test('a move in the middle replaces the rest of the line', () {
     final v = line(['Nf6', 'Bg5', 'h6']);
     v.goTo(0);
-    final changedFrom =
-        v.add(fen: 'fen-c4', san: 'c4', squares: ('c2', 'c4'));
+    final changedFrom = v.add(fen: 'fen-c4', san: 'c4', squares: ('c2', 'c4'));
     expect(changedFrom, 1);
     expect(v.sans, ['Nf6', 'c4']);
     expect(v.currentSquares, ('c2', 'c4'));

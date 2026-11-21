@@ -2,103 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessdna/calculation.dart';
-import 'package:chessdna/request.dart';
 import 'package:chessdna/services/api_client.dart';
 import 'package:chessdna/services/chess_com_service.dart';
 import 'package:chessdna/services/game_repository.dart';
-import 'package:chessdna/services/storage_service.dart';
-
-Map<String, dynamic> game(String id, int createdAt) => {
-      'id': id,
-      'createdAt': createdAt,
-      'speed': 'blitz',
-      'players': {
-        'white': {
-          'user': {'name': 'me'}
-        },
-        'black': {
-          'user': {'name': 'them'}
-        },
-      },
-    };
-
-class FakeLichess extends LichessService {
-  List<Map<String, dynamic>> games = [];
-  bool missing = false;
-
-  @override
-  Future<List<Map<String, dynamic>>> fetchGamesForAnalysis({
-    required String username,
-    int count = 50,
-    bool onlyAnalysed = false,
-    int? until,
-  }) async =>
-      games
-          .where((g) => until == null || (g['createdAt'] as int) < until)
-          .take(count)
-          .toList();
-
-  @override
-  Future<Map<String, dynamic>?> fetchUserProfile(String username) async {
-    if (missing) throw const AppException(AppErrorCode.notFound);
-    return {'username': username};
-  }
-}
-
-class FakeChessCom extends ChessComService {
-  List<Map<String, dynamic>> games = [];
-
-  @override
-  Future<List<Map<String, dynamic>>> fetchGames({
-    required String username,
-    int count = 100,
-    int? until,
-  }) async =>
-      games.take(count).toList();
-
-  @override
-  Future<Map<String, dynamic>?> fetchUserStats(String username) async => {};
-}
-
-class MemoryStorage extends StorageService {
-  final Map<String, String> accounts = {};
-  final Map<String, List<Map<String, dynamic>>> cache = {};
-
-  @override
-  Future<String?> getAccount(String platform) async => accounts[platform];
-  @override
-  Future<void> setAccount(String platform, String username) async =>
-      accounts[platform] = username;
-  @override
-  Future<void> clearAccount(String platform) async => accounts.remove(platform);
-  @override
-  Future<void> saveCachedGames(String platform, String username,
-          List<Map<String, dynamic>> games) async =>
-      cache['$platform:$username'] = games;
-  @override
-  Future<List<Map<String, dynamic>>> getCachedGames(
-          String platform, String username) async =>
-      cache['$platform:$username'] ?? [];
-  @override
-  Future<void> clearCachedGames(String platform, String username) async =>
-      cache.remove('$platform:$username');
-  @override
-  Future<void> removeLegacyAnalysis() async {}
-
-  final Map<String, Map<String, dynamic>> profiles = {};
-  @override
-  Future<Map<String, dynamic>?> getCachedProfile(String platform) async =>
-      profiles[platform];
-  @override
-  Future<void> saveCachedProfile(
-      String platform, Map<String, dynamic>? profile) async {
-    if (profile == null) {
-      profiles.remove(platform);
-    } else {
-      profiles[platform] = profile;
-    }
-  }
-}
+import 'fakes.dart';
 
 void main() {
   late FakeLichess lichess;
@@ -110,8 +17,8 @@ void main() {
     lichess = FakeLichess();
     chessCom = FakeChessCom();
     storage = MemoryStorage();
-    repo = GameRepository(
-        lichess: lichess, chessCom: chessCom, storage: storage);
+    repo =
+        GameRepository(lichess: lichess, chessCom: chessCom, storage: storage);
   });
 
   test('platforms never mix games', () async {
@@ -121,8 +28,8 @@ void main() {
     await repo.connect(GamePlatform.lichess, 'me');
     await repo.connect(GamePlatform.chessCom, 'me');
 
-    expect(repo.of(GamePlatform.lichess).games.map((g) => g['id']),
-        ['l1', 'l2']);
+    expect(
+        repo.of(GamePlatform.lichess).games.map((g) => g['id']), ['l1', 'l2']);
     expect(repo.of(GamePlatform.chessCom).games.map((g) => g['id']), ['c1']);
     expect(storage.cache['Lichess:me']!.map((g) => g['id']), ['l1', 'l2']);
     expect(repo.latestGame!.platform, GamePlatform.lichess);
@@ -152,7 +59,8 @@ void main() {
 
   test('unknown account is reported and not saved', () async {
     lichess.missing = true;
-    await expectLater(repo.connect(GamePlatform.lichess, 'nobody'),
+    await expectLater(
+        repo.connect(GamePlatform.lichess, 'nobody'),
         throwsA(isA<AppException>()
             .having((e) => e.code, 'code', AppErrorCode.notFound)));
     expect(repo.of(GamePlatform.lichess).isConnected, isFalse);

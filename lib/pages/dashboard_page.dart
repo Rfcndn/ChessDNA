@@ -18,7 +18,10 @@ import 'game_replay_page.dart';
 /// Home tab: connected accounts with ratings, the latest game, activity of
 /// the last seven days and the daily puzzle.
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key});
+  /// Source of the daily puzzle; replaced in tests.
+  final LichessService? lichess;
+
+  const DashboardPage({super.key, this.lichess});
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -26,7 +29,7 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   final GameRepository _repo = GameRepository.instance;
-  final LichessService _lichess = LichessService();
+  late final LichessService _lichess = widget.lichess ?? LichessService();
 
   Map<String, dynamic>? _dailyPuzzle;
 

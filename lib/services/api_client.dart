@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 enum AppErrorCode { notFound, rateLimited, network, timeout, server, noGames }
@@ -27,6 +28,14 @@ class ApiClient {
   /// Lichess asks clients to wait a full minute after a 429.
   static final Map<String, DateTime> _blockedUntil = {};
 
+  /// Replaces the network in tests; null uses the real one.
+  @visibleForTesting
+  static http.Client? testClient;
+
+  /// Forgets rate-limit pauses, so tests do not affect each other.
+  @visibleForTesting
+  static void resetRateLimits() => _blockedUntil.clear();
+
   static Future<http.Response> get(
     Uri uri, {
     Map<String, String> headers = const {},
@@ -40,8 +49,9 @@ class ApiClient {
 
     final http.Response response;
     try {
-      response = await http
-          .get(uri, headers: {'User-Agent': userAgent, ...headers})
+      final allHeaders = {'User-Agent': userAgent, ...headers};
+      response = await (testClient?.get(uri, headers: allHeaders) ??
+              http.get(uri, headers: allHeaders))
           .timeout(timeout);
     } on TimeoutException {
       throw const AppException(AppErrorCode.timeout);

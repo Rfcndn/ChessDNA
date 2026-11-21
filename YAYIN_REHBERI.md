@@ -6,7 +6,7 @@ Son denetim: 21 Kasım 2026, sürüm `1.0.0+1`, paket adı `com.chessdna.app`.
 
 | Konu | Durum |
 | --- | --- |
-| Kod kalitesi | `flutter analyze` temiz, 23 test geçiyor |
+| Kod kalitesi | `flutter analyze` temiz, 54 test geçiyor (mantık, ağ katmanı ve ana ekranlar) |
 | Sürüm paketi | `flutter build appbundle --release` → `build/app/outputs/bundle/release/app-release.aab` (63 MB; kullanıcıya inen boyut cihaz başına yaklaşık 12 MB) |
 | İmza | Yükleme anahtarı `android/app/upload-keystore.jks`, sertifika 2054'e kadar geçerli |
 | Play teknik şartları | Hedef API 36, en düşük API 24, yerel kütüphaneler 16 KB sayfa hizalı |
@@ -45,8 +45,10 @@ flutter build apk --release
 flutter install --release
 ```
 Kontrol et: Lichess ve Chess.com hesabı ekleme, Stil DNA, Taş DNA, oyun
-tekrarında Stockfish analizi, Hakkında sayfasındaki bağlantılar, internet
-yokken açılış.
+incelemede canlı analiz (Stockfish) ve tahtada hamle yaparak varyant deneme,
+günün bulmacası, Hakkında sayfasındaki bağlantılar, internet yokken açılış.
+Stockfish telefon işlemcisinde (arm64) yalnızca gerçek cihazda denenebilir;
+emülatör testleri bunu kapsamıyor.
 
 ### 2.5 Ekran görüntüleri
 Play en az 2, en fazla 8 telefon ekran görüntüsü ister (9:16, en az 1080 px
@@ -56,7 +58,7 @@ genişlik önerilir). Önerilen sıra:
 2. Stil parametreleri listesi
 3. Taş radarı
 4. İki hesaplı ana ekran
-5. Stockfish analizli oyun tekrarı
+5. Canlı analizli oyun inceleme (istersen bir varyantla)
 6. Oyun listesi
 
 Dosyaları `fastlane/metadata/android/tr-TR/images/phoneScreenshots/` (ve
@@ -115,6 +117,11 @@ işlevselliği için, isteğe bağlı, geçici işlenir" olarak beyan edebilirsi
 
 ## 4. Bilinmesi gerekenler
 - Paket adı `com.chessdna.app` ilk yüklemeden sonra **değiştirilemez**.
+- Uygulama dikey kullanıma kilitli; ekran görüntülerini dikey çek.
+- Stil parametreleri klasik büyükusta oyunlarına göre ölçeklendiği için
+  hızlı tempolu çevrimiçi oyuncularda bazı değerler (vezir aktivitesi, açılış
+  çeşitliliği) uçlara yığılıyor. Hızlı tempolu bir büyükusta profil seti
+  eklenene kadar bu bilinen bir sınırlama.
 - Mağaza başlığı 30 karakter sınırında (`ChessDNA: Satranç Stil Analizi`).
   Sade olsun istersen yalnızca `ChessDNA` da yazabilirsin.
 - Açıklamalarda Lichess ve Chess.com adları yalnızca tanımlayıcı olarak

@@ -45,7 +45,8 @@ void main() {
   group('WinChance', () {
     test('is 50% at equality and symmetric', () {
       expect(WinChance.fromCp(0), closeTo(50, 1e-9));
-      expect(WinChance.fromCp(300) + WinChance.fromCp(-300), closeTo(100, 1e-9));
+      expect(
+          WinChance.fromCp(300) + WinChance.fromCp(-300), closeTo(100, 1e-9));
     });
 
     test('caps evaluations at the ceiling and maps mate to it', () {
@@ -68,7 +69,8 @@ void main() {
 
   test('sanTokens strips numbers, comments, NAGs and results', () {
     expect(
-      sanTokens('1. e4 {[%clk 0:03:00]} 1... e5 2.Nf3 Nc6!? \$1 3. Bb5 (3. Bc4) a6 1-0'),
+      sanTokens(
+          '1. e4 {[%clk 0:03:00]} 1... e5 2.Nf3 Nc6!? \$1 3. Bb5 (3. Bc4) a6 1-0'),
       ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'],
     );
   });
@@ -111,7 +113,8 @@ void main() {
   group('analyzeGame', () {
     test('counts the player\'s piece moves, captures and mates', () {
       final processed = ChessCalculation().processGames([
-        rawGame(moves: '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#', winner: 'white')
+        rawGame(
+            moves: '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#', winner: 'white')
       ], 'Hero');
       final r = ChessValueCalculator.analyzeGame(processed.single);
       expect(r.partial, isFalse);

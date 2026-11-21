@@ -43,7 +43,8 @@ class GameRepository extends ChangeNotifier {
         _chessCom = chessCom ?? ChessComService(),
         _storage = storage ?? StorageService();
 
-  static final GameRepository instance = GameRepository();
+  /// The app's repository. Tests replace it before building a page.
+  static GameRepository instance = GameRepository();
 
   static const int maxGames = 500;
   static const int _initialCount = 100;
