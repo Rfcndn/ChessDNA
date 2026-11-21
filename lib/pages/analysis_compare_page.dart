@@ -199,8 +199,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     final candidates = [
       Colors.cyanAccent,
       Colors.purpleAccent,
-      Colors.orangeAccent,
-      Colors.greenAccent,
+      AppColors.warning,
+      AppColors.success,
       Colors.pinkAccent,
       Colors.yellowAccent,
     ];

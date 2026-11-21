@@ -526,16 +526,17 @@ class _DashboardPageState extends State<DashboardPage> {
     final Map puzzle = _dailyPuzzle!['puzzle'];
     final Map game = _dailyPuzzle!['game'];
     final rating = puzzle['rating'];
-    // Theme names are English identifiers, so other languages skip them.
-    final showThemes = Localizations.localeOf(context).languageCode == 'en';
-    final themes =
-        (showThemes ? puzzle['themes'] as List? ?? const [] : const [])
-            .take(2)
-            .map((t) {
-      final s = t.toString().replaceAllMapped(
-          RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]!.toLowerCase()}');
-      return s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
-    }).join(', ');
+    // Known themes are translated; unknown ones are dropped rather than
+    // shown as raw identifiers.
+    final themes = (puzzle['themes'] as List? ?? const [])
+        .map((t) {
+          final key = 'theme_$t';
+          final label = _l10n.translate(key);
+          return label == key ? null : label;
+        })
+        .whereType<String>()
+        .take(2)
+        .join(', ');
     final subtitle = [
       if (rating != null) '${_l10n.translate('rating')} $rating',
       if (themes.isNotEmpty) themes,

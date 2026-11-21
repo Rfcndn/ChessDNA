@@ -83,7 +83,7 @@ class EvaluationChart extends StatelessWidget {
             horizontalInterval: 2.0,
             getDrawingHorizontalLine: (value) {
               return FlLine(
-                color: value == 0 ? Colors.white30 : Colors.transparent,
+                color: value == 0 ? AppColors.textMuted : Colors.transparent,
                 strokeWidth: value == 0 ? 1 : 1,
               );
             },
@@ -118,14 +118,14 @@ class EvaluationChart extends StatelessWidget {
                         radius: 4,
                         color: Colors.white,
                         strokeWidth: 2,
-                        strokeColor: Colors.blue,
+                        strokeColor: AppColors.primary,
                       );
                     }),
                   );
                 }).toList();
               },
               touchTooltipData: LineTouchTooltipData(
-                  getTooltipColor: (touchedSpot) => Colors.black87,
+                  getTooltipColor: (touchedSpot) => AppColors.background,
                   getTooltipItems: (List<LineBarSpot> touchedSpots) {
                     return touchedSpots.map((spot) {
                       return LineTooltipItem(

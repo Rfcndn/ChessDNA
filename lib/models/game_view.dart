@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../theme/app_colors.dart';
 
 enum GameOutcome { win, loss, draw }
 
@@ -73,11 +74,11 @@ class GameView {
   static Color outcomeColor(GameOutcome outcome) {
     switch (outcome) {
       case GameOutcome.win:
-        return Colors.greenAccent;
+        return AppColors.success;
       case GameOutcome.loss:
-        return Colors.redAccent;
+        return AppColors.error;
       case GameOutcome.draw:
-        return Colors.grey;
+        return AppColors.textSecondary;
     }
   }
 }

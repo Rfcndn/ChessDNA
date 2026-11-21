@@ -11,6 +11,7 @@ import '../widgets/evaluation_chart.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../l10n/app_localizations.dart';
+import '../models/variation.dart';
 
 class GameReplayPage extends StatefulWidget {
   final Map<String, dynamic> gameData;
@@ -91,6 +92,17 @@ class _GameReplayPageState extends State<GameReplayPage>
   List<dynamic> _clocks = [];
   int _currentMoveIndex = -1;
   bool _isWhiteOrientation = true;
+
+  /// Side line played on the board from the game position at
+  /// [_currentMoveIndex]. The game's own moves are never modified.
+  final Variation _variation = Variation();
+
+  bool get _inVariation => _variation.isActive;
+
+  /// Key of the position on the board in the analysis cache: the game's
+  /// move index, or a variation key while a side line is shown.
+  int get _posKey =>
+      _inVariation ? Variation.keyOf(_variation.cursor - 1) : _currentMoveIndex;
 
   // Stockfish
   final StockfishService _stockfishService = StockfishService();
@@ -181,8 +193,12 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   Future<void> _saveAnalysis() async {
     final id = widget.gameData['id']?.toString();
-    if (id != null && _cachedAnalysis.isNotEmpty) {
-      await StorageService().saveGameAnalysis(id, _cachedAnalysis);
+    final gameOnly = {
+      for (final e in _cachedAnalysis.entries)
+        if (!Variation.isKey(e.key)) e.key: e.value,
+    };
+    if (id != null && gameOnly.isNotEmpty) {
+      await StorageService().saveGameAnalysis(id, gameOnly);
     }
   }
 
@@ -210,6 +226,7 @@ class _GameReplayPageState extends State<GameReplayPage>
   }
 
   String? _fenAt(int index) {
+    if (Variation.isKey(index)) return _variation.fenAtKey(index);
     if (index == -1) return _baseFen;
     return index >= 0 && index < _fens.length ? _fens[index] : null;
   }
@@ -224,7 +241,7 @@ class _GameReplayPageState extends State<GameReplayPage>
 
     // Only push to the UI when the search gets deeper, not on every line.
     if (_isLiveAnalysis &&
-        _runningIndex == _currentMoveIndex &&
+        _runningIndex == _posKey &&
         info.depth > (_live.value?.depth ?? -1)) {
       _live.value = _toWhiteRelative(info, _fenAt(_runningIndex!)!);
     }
@@ -252,7 +269,7 @@ class _GameReplayPageState extends State<GameReplayPage>
         _classifyMove(index);
         _classifyMove(index + 1);
       });
-      if (index == _currentMoveIndex && _isLiveAnalysis) {
+      if (index == _posKey && _isLiveAnalysis) {
         _live.value = _LiveEval.fromCache(entry);
       }
       _scheduleSave();
@@ -470,7 +487,7 @@ class _GameReplayPageState extends State<GameReplayPage>
         final String name = judgment['name'].toString().toLowerCase();
 
         if (name == 'blunder') {
-          _moveColors[i] = Colors.redAccent.withValues(alpha: 0.8);
+          _moveColors[i] = AppColors.error.withValues(alpha: 0.8);
         } else if (name == 'mistake') {
           _moveColors[i] = Colors.deepOrangeAccent.withValues(alpha: 0.8);
         } else if (name == 'inaccuracy') {
@@ -480,57 +497,119 @@ class _GameReplayPageState extends State<GameReplayPage>
     }
   }
 
+  /// Loads [fen] on the board and refreshes everything that depends on the
+  /// position. Callers change [_currentMoveIndex] or [_variation] in [update].
+  void _show(String fen, VoidCallback update) {
+    setState(() {
+      _selectedSquare = null;
+      _legalMoves = [];
+      update();
+      _chess.load(fen);
+      _initializeAnimatedPieces();
+    });
+    _analyzeCurrentPosition();
+  }
+
   void _nextMove() {
-    if (_currentMoveIndex < _movesSan.length - 1) {
-      setState(() {
-        _selectedSquare = null;
-        _legalMoves = [];
-        final nextIdx = _currentMoveIndex + 1;
-        final moveStr = _movesSan[nextIdx];
-        _currentMoveIndex = nextIdx;
-
-        // Ensure _chess is synced for next move?
-        // Wait, current logic relies on replaying moves from start?
-        // Or just one by one?
-        // Existing logic used _chess.move(moveStr).
-        // Since we might have INTERACTIVE moves now, mixing them is tricky.
-        // Ideally: If user made a move interactivelly, we are "off-road" (variation).
-        // But for strict Replay: we should probably reset to position at index.
-
-        // Simple Fix: Sync to FEN at index?
-        if (nextIdx < _fens.length) {
-          _chess.load(_fens[nextIdx]);
-          _initializeAnimatedPieces(); // Re-sync pieces completely
-        } else {
-          _chess.move(moveStr);
-          // And animate... (copying animation logic is painful if we reset)
-          // Let's stick to full re-sync for robustness now that we have puzzles.
-          _initializeAnimatedPieces();
-        }
-      });
-      _analyzeCurrentPosition();
+    // A side line takes over the arrows while it has moves ahead.
+    if (_inVariation || (!_variation.isEmpty && _variation.canStepForward)) {
+      if (!_variation.canStepForward) return;
+      final fen = _variation.fenAtKey(Variation.keyOf(_variation.cursor));
+      if (fen != null) _show(fen, _variation.stepForward);
+      return;
     }
+    final fen = _fenAt(_currentMoveIndex + 1);
+    if (_currentMoveIndex >= _movesSan.length - 1 || fen == null) return;
+    _show(fen, () => _currentMoveIndex++);
   }
 
   void _prevMove() {
-    if (_currentMoveIndex >= 0) {
-      final targetFen = _fenAt(_currentMoveIndex - 1);
-      if (targetFen == null) return; // positions still being computed
-      setState(() {
-        _selectedSquare = null;
-        _legalMoves = [];
-        _currentMoveIndex--;
-        _chess.load(targetFen);
-        _initializeAnimatedPieces();
-      });
-      _analyzeCurrentPosition();
+    if (_inVariation) {
+      final fen = _variation.cursor > 1
+          ? _variation.fenAtKey(Variation.keyOf(_variation.cursor - 2))
+          : _fenAt(_currentMoveIndex);
+      if (fen != null) _show(fen, _variation.stepBack);
+      return;
     }
+    if (_currentMoveIndex < 0) return;
+    final fen = _fenAt(_currentMoveIndex - 1);
+    if (fen == null) return; // positions still being computed
+    // Leaving the branch point forgets the side line.
+    _show(fen, () {
+      _dropVariation();
+      _currentMoveIndex--;
+    });
+  }
+
+  /// Forgets the side line and its engine results. Must run inside setState.
+  void _dropVariation() {
+    _variation.clear();
+    _dropVariationAnalysis(0);
+  }
+
+  /// Removes engine results of variation positions from [fromIndex] on.
+  void _dropVariationAnalysis(int fromIndex) {
+    bool stale(int key) =>
+        Variation.isKey(key) && key <= Variation.keyOf(fromIndex);
+    _cachedAnalysis.removeWhere((key, _) => stale(key));
+    _analysisQueue.removeWhere(stale);
+    if (_runningIndex != null && stale(_runningIndex!)) {
+      _stockfishService.stop();
+      _runningIndex = null;
+      _runningInfo = null;
+    }
+  }
+
+  /// Leaves the side line and shows the game position it started from.
+  void _returnToGame() {
+    final fen = _fenAt(_currentMoveIndex);
+    if (fen == null) return;
+    _show(fen, _dropVariation);
+  }
+
+  /// Shows the position after the side line's move [index].
+  void _goToVariationMove(int index) {
+    final fen = _variation.fenAtKey(Variation.keyOf(index));
+    if (fen != null) _show(fen, () => _variation.goTo(index));
+  }
+
+  /// Asks which piece a pawn becomes. Returns 'q', 'r', 'b', 'n' or null
+  /// when dismissed.
+  Future<String?> _askPromotion(bool white) {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(AppLocalizations.of(context)!.translate('promote_to')),
+        contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final type in const ['q', 'r', 'b', 'n'])
+                InkWell(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusSmall),
+                  onTap: () => Navigator.pop(context, type),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                        color: _darkSquare,
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusSmall)),
+                    child: _getPieceWidgetByType(type, white, 48),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   // Interaction Logic
   void _onSquareTap(int index) {
-    // Only puzzles take moves on the board; a replayed game is read-only.
-    if (!_isPuzzleMode || _puzzleBusy) return;
+    // In a replayed game a move on the board starts or continues a side
+    // line; the positions of the game must be known first.
+    if (_puzzleBusy || (!_isPuzzleMode && !_fensReady)) return;
 
     final piece = _chess.get(_indexToAlgebraic(index));
     // If it's not my turn, I can't move (unless local pass-and-play, assumed yes for puzzle)
@@ -561,41 +640,46 @@ class _GameReplayPageState extends State<GameReplayPage>
     }
   }
 
-  /// Returns false when the move was not legal.
+  /// Plays a move on the board: the next puzzle move, or a move of a side
+  /// line in a replayed game. Returns false when the move was not made.
   Future<bool> _makeUserMove(int from, int to, {String? promotion}) async {
     final fromAlg = _indexToAlgebraic(from);
     final toAlg = _indexToAlgebraic(to);
 
-    // Try move
-    // Note: promotion defaults to queen for simple tap
-    final moveMap = {
-      'from': fromAlg,
-      'to': toAlg,
-      'promotion': promotion ?? 'q'
-    };
+    final candidates = _chess
+        .generate_moves({'square': fromAlg})
+        .where((m) => m.toAlgebraic == toAlg)
+        .toList();
+    if (candidates.isEmpty) return false;
 
-    // We need to find if this move is legal first? generate_moves check?
-    // _chess.move checks legality.
+    // Several candidates for one target square means a promotion.
+    var move = candidates.first;
+    if (candidates.length > 1) {
+      final choice = promotion ??
+          await _askPromotion(_chess.turn == chess_lib.Color.WHITE);
+      if (choice == null || !mounted) {
+        setState(() {
+          _selectedSquare = null;
+          _legalMoves = [];
+        });
+        return false;
+      }
+      move = candidates.firstWhere((m) => m.promotion?.name == choice,
+          orElse: () => candidates.first);
+    }
 
-    final res = _chess.move(moveMap);
+    final san = _chess.move_to_san(move);
+    final res = _chess.move(move);
 
     if (res) {
-      if (!_isPuzzleMode) {
-        final newFen = _chess.fen;
-        _currentMoveIndex++;
-        if (_currentMoveIndex < _fens.length) {
-          _fens.removeRange(_currentMoveIndex, _fens.length);
-          _movesSan.removeRange(_currentMoveIndex, _movesSan.length);
-          _moveSquares.removeRange(
-              _currentMoveIndex.clamp(0, _moveSquares.length),
-              _moveSquares.length);
-        }
-        _fens.add(newFen);
-        _movesSan.add("${moveMap['from']}${moveMap['to']}");
-        _moveSquares.add((moveMap['from']!, moveMap['to']!));
-      }
+      final userMoveUci = '$fromAlg$toAlg${move.promotion?.name ?? ''}';
 
       setState(() {
+        if (!_isPuzzleMode) {
+          final changedFrom = _variation
+              .add(fen: _chess.fen, san: san, squares: (fromAlg, toAlg));
+          _dropVariationAnalysis(changedFrom);
+        }
         _selectedSquare = null;
         _legalMoves = [];
         _initializeAnimatedPieces(); // Sync UI
@@ -604,12 +688,6 @@ class _GameReplayPageState extends State<GameReplayPage>
       _analyzeCurrentPosition();
 
       if (_isPuzzleMode && !_isPuzzleSolved) {
-        String userMoveUci = "${moveMap['from']}${moveMap['to']}";
-        final lastMove = _chess.history.last.move;
-        if (lastMove.promotion != null) {
-          userMoveUci += lastMove.promotion!.name.toLowerCase(); // 'q'
-        }
-
         _puzzleBusy = true;
         try {
           await _checkPuzzleMove(userMoveUci);
@@ -676,7 +754,7 @@ class _GameReplayPageState extends State<GameReplayPage>
         SnackBar(
             content:
                 Text(AppLocalizations.of(context)!.translate('wrong_move')),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppColors.error,
             duration: const Duration(milliseconds: 800)),
       );
 
@@ -789,7 +867,7 @@ class _GameReplayPageState extends State<GameReplayPage>
   }
 
   void _showLiveFromCacheOrClear() {
-    final cached = _cachedAnalysis[_currentMoveIndex];
+    final cached = _cachedAnalysis[_posKey];
     _live.value = cached == null ? null : _LiveEval.fromCache(cached);
   }
 
@@ -803,10 +881,11 @@ class _GameReplayPageState extends State<GameReplayPage>
 
       // Priority: current position, its neighbours, then the rest of the game.
       final priority = [
+        if (_inVariation) _posKey,
         _currentMoveIndex,
         _currentMoveIndex - 1,
         _currentMoveIndex + 1,
-      ].where((i) => i >= -1 && i < _fens.length).toList();
+      ].where((i) => _fenAt(i) != null).toList();
       _analysisQueue.removeWhere(priority.contains);
       _analysisQueue.insertAll(0, priority);
       for (int i = -1; i < _fens.length; i++) {
@@ -831,6 +910,7 @@ class _GameReplayPageState extends State<GameReplayPage>
   /// Colours the move that led to [index] from the drop in the mover's win
   /// chance, using Lichess's thresholds. Must be called inside setState.
   void _classifyMove(int index) {
+    if (Variation.isKey(index) || Variation.isKey(index - 1)) return;
     final curr = _cachedAnalysis[index];
     final prev = _cachedAnalysis[index - 1];
     final prevFen = _fenAt(index - 1);
@@ -845,7 +925,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     final drop = _whiteToMove(prevFen) ? before - after : after - before;
 
     if (drop >= 15) {
-      _moveColors[index] = Colors.redAccent.withValues(alpha: 0.8);
+      _moveColors[index] = AppColors.error.withValues(alpha: 0.8);
     } else if (drop >= 10) {
       _moveColors[index] = Colors.deepOrangeAccent.withValues(alpha: 0.8);
     } else if (drop >= 5) {
@@ -932,11 +1012,13 @@ class _GameReplayPageState extends State<GameReplayPage>
     // the server analysis.
     double? staticCp;
     int? staticMate;
-    final cachedEntry = _cachedAnalysis[_currentMoveIndex];
+    final cachedEntry = _cachedAnalysis[_posKey];
     if (cachedEntry != null) {
       staticCp = (cachedEntry['eval'] as num?)?.toDouble();
       staticMate = cachedEntry['mate'] as int?;
-    } else if (_currentMoveIndex >= 0 && _currentMoveIndex < _analysis.length) {
+    } else if (!_inVariation &&
+        _currentMoveIndex >= 0 &&
+        _currentMoveIndex < _analysis.length) {
       final item = _analysis[_currentMoveIndex];
       if (item is Map) {
         staticMate = item['mate'] as int?;
@@ -964,7 +1046,9 @@ class _GameReplayPageState extends State<GameReplayPage>
     // Replay positions are loaded from FEN (no history), so the last move
     // comes from the precomputed squares; user/puzzle moves from history.
     (String, String)? lastMove;
-    if (_chess.history.isNotEmpty) {
+    if (_inVariation) {
+      lastMove = _variation.currentSquares;
+    } else if (_chess.history.isNotEmpty) {
       final m = _chess.history.last.move;
       lastMove = (m.fromAlgebraic, m.toAlgebraic);
     } else if (_currentMoveIndex >= 0 &&
@@ -974,7 +1058,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     if (lastMove != null) {
       fromIndex = _algebraicToIndex(lastMove.$1);
       toIndex = _algebraicToIndex(lastMove.$2);
-      highlightColor = _moveColors[_currentMoveIndex] ??
+      highlightColor = (_inVariation ? null : _moveColors[_currentMoveIndex]) ??
           Colors.yellow.withValues(alpha: 0.25);
     }
 
@@ -1051,8 +1135,7 @@ class _GameReplayPageState extends State<GameReplayPage>
                                 return _buildEvalBar(
                                     value, text, false, barWidth, boardSize);
                               }
-                              final loading =
-                                  live == null && _currentMoveIndex != -1;
+                              final loading = live == null && _posKey != -1;
                               final (text, value) =
                                   _evalDisplay(live?.cp, live?.mate);
                               return _buildEvalBar(
@@ -1090,7 +1173,7 @@ class _GameReplayPageState extends State<GameReplayPage>
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                _buildMoveStrip(),
+                _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
               ],
               const SizedBox(height: AppSpacing.sm),
               _buildControls(l10n),
@@ -1138,20 +1221,99 @@ class _GameReplayPageState extends State<GameReplayPage>
     );
   }
 
-  /// Jumps to the position after move [index] (-1 = start position).
+  /// Jumps to the position after move [index] of the game (-1 = start
+  /// position), leaving any side line.
   void _goTo(int index) {
     if (_isPuzzleMode || !_fensReady || _movesSan.isEmpty) return;
     final target = index.clamp(-1, _movesSan.length - 1);
     final fen = _fenAt(target);
-    if (fen == null || target == _currentMoveIndex) return;
-    setState(() {
-      _selectedSquare = null;
-      _legalMoves = [];
+    if (fen == null || (target == _currentMoveIndex && _variation.isEmpty)) {
+      return;
+    }
+    _show(fen, () {
+      _dropVariation();
       _currentMoveIndex = target;
-      _chess.load(fen);
-      _initializeAnimatedPieces();
     });
-    _analyzeCurrentPosition();
+  }
+
+  /// The side line in place of the game's moves: a way back, then its moves
+  /// in the accent colour so they cannot be mistaken for the game.
+  Widget _buildVariationStrip() {
+    final l10n = AppLocalizations.of(context)!;
+    final firstPly = _currentMoveIndex + 1; // ply of the line's first move
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          Material(
+            color: AppColors.surface,
+            shape:
+                const StadiumBorder(side: BorderSide(color: AppColors.outline)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _returnToGame,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.undo_rounded,
+                        size: 16, color: AppColors.textPrimary),
+                    const SizedBox(width: 6),
+                    Text(l10n.translate('back_to_game'),
+                        maxLines: 1,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          for (int i = 0; i < _variation.length; i++)
+            Builder(builder: (context) {
+              final ply = firstPly + i;
+              final number = ply ~/ 2 + 1;
+              final san = _variation.sans[i];
+              final label = ply.isEven
+                  ? '$number. $san'
+                  : i == 0
+                      ? '$number… $san'
+                      : san;
+              final selected = i == _variation.cursor - 1;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Material(
+                  color: selected
+                      ? AppColors.accent
+                      : AppColors.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _goToVariationMove(i),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Center(
+                        child: Text(label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: selected
+                                    ? Colors.black
+                                    : AppColors.textPrimary)),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
   }
 
   static const double _moveChipWidth = 78;
@@ -1259,8 +1421,12 @@ class _GameReplayPageState extends State<GameReplayPage>
       );
     }
 
-    final atStart = _currentMoveIndex < 0;
-    final atEnd = _currentMoveIndex >= _movesSan.length - 1;
+    // With a side line on the board the arrows walk through it.
+    final hasLine = !_variation.isEmpty;
+    final atStart = !_inVariation && _currentMoveIndex < 0;
+    final atEnd = hasLine
+        ? !_variation.canStepForward
+        : _currentMoveIndex >= _movesSan.length - 1;
     Widget button(IconData icon, String tooltipKey, VoidCallback? onPressed) =>
         Expanded(
           child: IconButton(
@@ -1288,8 +1454,14 @@ class _GameReplayPageState extends State<GameReplayPage>
               atStart ? null : _prevMove),
           button(Icons.chevron_right_rounded, 'move_next',
               atEnd ? null : _nextMove),
-          button(Icons.last_page_rounded, 'move_last',
-              atEnd ? null : () => _goTo(_movesSan.length - 1)),
+          button(
+              Icons.last_page_rounded,
+              'move_last',
+              atEnd
+                  ? null
+                  : hasLine
+                      ? () => _goToVariationMove(_variation.length - 1)
+                      : () => _goTo(_movesSan.length - 1)),
         ],
       ),
     );

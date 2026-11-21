@@ -1,3 +1,4 @@
+import '../theme/app_colors.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -22,8 +23,8 @@ class AnalysisRadarChart extends StatefulWidget {
 }
 
 class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
-  static const Color _gridColor = Color(0xFF444444);
-  static const Color _standardColor = Color(0xFF777777);
+  static const Color _gridColor = AppColors.outline;
+  static const Color _standardColor = AppColors.textMuted;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +36,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
         Container(
           height: 36,
           decoration: BoxDecoration(
-            color: Colors.white10,
+            color: AppColors.surfaceHigh,
             borderRadius: BorderRadius.circular(18),
           ),
           child: Row(
@@ -64,7 +65,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
                 '* ${AppLocalizations.of(context)!.translate('low_sample')}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
           ),
         const SizedBox(height: 10),
 
@@ -186,9 +187,9 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.black87,
+                      color: AppColors.surfaceHigh,
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: Colors.white24),
+                      border: Border.all(color: AppColors.textMuted),
                     ),
                     child: Text(
                       _touchedValue!,
@@ -215,13 +216,13 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF00E5FF) : Colors.transparent,
+          color: isSelected ? AppColors.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Text(
           text,
           style: TextStyle(
-            color: isSelected ? Colors.black : Colors.white70,
+            color: isSelected ? Colors.black : AppColors.textSecondary,
             fontWeight: FontWeight.bold,
             fontSize: 12,
           ),
@@ -241,7 +242,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
         ),
         const SizedBox(width: 5),
         Text(label,
-            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
       ],
     );
   }

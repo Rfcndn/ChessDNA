@@ -24,26 +24,9 @@ class CoachCard extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
+        color: AppColors.surfaceHigh,
         borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.primary.withValues(alpha: 0.15),
-            Colors.purpleAccent.withValues(alpha: 0.05),
-          ],
-        ),
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha: 0.3),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.1),
-            blurRadius: 10,
-            spreadRadius: 2,
-          ),
-        ],
+        border: Border.all(color: AppColors.outline),
       ),
       child: Padding(
         padding: const EdgeInsets.all(20.0),
@@ -58,10 +41,9 @@ class CoachCard extends StatelessWidget {
                 Text(
                   l10n.translate('coach_title'),
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
+                    color: AppColors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const Spacer(),
@@ -71,31 +53,21 @@ class CoachCard extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               l10n.translate(insight.messageKey),
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.9),
-                fontSize: 15,
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 14,
                 height: 1.4,
               ),
             ),
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton.icon(
+              child: FilledButton.icon(
                 onPressed: _launchPuzzle,
                 icon: const Icon(Icons.extension, size: 18),
                 label: Text(
                   l10n.translate('coach_puzzle_button'),
                   style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.black,
-                  elevation: 5,
-                  shadowColor: AppColors.primary.withValues(alpha: 0.4),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
                 ),
               ),
             ),
