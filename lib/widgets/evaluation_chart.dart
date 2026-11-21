@@ -1,7 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'dart:math' as math;
 import '../l10n/app_localizations.dart';
+import '../theme/app_colors.dart';
 
 class EvaluationChart extends StatelessWidget {
   final Map<int, dynamic> analysisData;
@@ -23,7 +23,9 @@ class EvaluationChart extends StatelessWidget {
       return Center(
           child: Text(
               AppLocalizations.of(context)!.translate('waiting_analysis'),
-              style: const TextStyle(color: Colors.white54, fontSize: 12)));
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(color: AppColors.textMuted, fontSize: 12)));
     }
 
     final List<FlSpot> spots = [];
@@ -67,36 +69,12 @@ class EvaluationChart extends StatelessWidget {
 
     if (spots.isEmpty) return const SizedBox();
 
-    // Calculate dynamic gradient stops based on actual data range
-    double minY = spots.map((s) => s.y).reduce(math.min);
-    double maxY = spots.map((s) => s.y).reduce(math.max);
-
-    // Default: white (positive)
-    List<Color> gradientColors = [Colors.white, Colors.white];
-    List<double> gradientStops = [0.0, 1.0];
-
-    if (maxY <= 0) {
-      // All negative -> all black
-      gradientColors = [Colors.black, Colors.black];
-    } else if (minY >= 0) {
-      // All positive -> all white
-      gradientColors = [Colors.white, Colors.white];
-    } else {
-      // Crossing zero
-      // Drawing top-to-bottom (maxY to minY).
-      // Zero is at (maxY - 0) / (maxY - minY)
-      double zeroStop = maxY / (maxY - minY);
-      // Clamp for safety
-      zeroStop = zeroStop.clamp(0.0, 1.0);
-
-      gradientColors = [Colors.white, Colors.white, Colors.black, Colors.black];
-      gradientStops = [0.0, zeroStop, zeroStop, 1.0];
-    }
-
     return Container(
-      padding: const EdgeInsets.only(top: 16, bottom: 4, left: 8, right: 16),
-      width: double.infinity,
-      height: 100, // Compact height
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+          color: AppColors.surfaceHigh,
+          borderRadius: BorderRadius.circular(10)),
+      clipBehavior: Clip.antiAlias,
       child: LineChart(
         LineChartData(
           gridData: FlGridData(
@@ -105,7 +83,7 @@ class EvaluationChart extends StatelessWidget {
             horizontalInterval: 2.0,
             getDrawingHorizontalLine: (value) {
               return FlLine(
-                color: value == 0 ? Colors.white30 : Colors.white10,
+                color: value == 0 ? Colors.white30 : Colors.transparent,
                 strokeWidth: value == 0 ? 1 : 1,
               );
             },
@@ -162,24 +140,19 @@ class EvaluationChart extends StatelessWidget {
                 spots: spots,
                 isCurved: true,
                 curveSmoothness: 0.2, // Slight curve
-                gradient: LinearGradient(
-                  colors: gradientColors,
-                  stops: gradientStops,
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-                barWidth: 2,
+                color: AppColors.textPrimary,
+                barWidth: 1.5,
                 isStrokeCapRound: true,
                 dotData: const FlDotData(show: false),
                 belowBarData: BarAreaData(
                   show: true,
-                  color: Colors.white.withValues(alpha: 0.2),
+                  color: Colors.white.withValues(alpha: 0.28),
                   cutOffY: 0.0,
                   applyCutOffY: true,
                 ),
                 aboveBarData: BarAreaData(
                   show: true,
-                  color: Colors.black.withValues(alpha: 0.5),
+                  color: Colors.black.withValues(alpha: 0.45),
                   cutOffY: 0.0,
                   applyCutOffY: true,
                 )),
@@ -187,9 +160,8 @@ class EvaluationChart extends StatelessWidget {
           extraLinesData: ExtraLinesData(verticalLines: [
             VerticalLine(
               x: currentMoveIndex.toDouble(),
-              color: Colors.white,
-              strokeWidth: 1,
-              dashArray: [4, 4],
+              color: AppColors.primary,
+              strokeWidth: 2,
             )
           ]),
         ),

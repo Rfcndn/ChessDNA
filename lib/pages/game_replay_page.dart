@@ -9,6 +9,7 @@ import '../services/stockfish_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/evaluation_chart.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../l10n/app_localizations.dart';
 
 class GameReplayPage extends StatefulWidget {
@@ -109,6 +110,7 @@ class _GameReplayPageState extends State<GameReplayPage>
   EngineInfo? _runningInfo;
 
   Timer? _debounceTimer;
+  final ScrollController _moveStrip = ScrollController();
   Timer? _saveTimer;
 
   final List<PieceDisplayState> _animatedPieces = [];
@@ -193,6 +195,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     _stockfishService.detach(_engineOwner);
     _saveAnalysis();
     _live.dispose();
+    _moveStrip.dispose();
     super.dispose();
   }
 
@@ -526,9 +529,8 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   // Interaction Logic
   void _onSquareTap(int index) {
-    if (_isLiveAnalysis || _puzzleBusy || (!_isPuzzleMode && !_fensReady)) {
-      return;
-    }
+    // Only puzzles take moves on the board; a replayed game is read-only.
+    if (!_isPuzzleMode || _puzzleBusy) return;
 
     final piece = _chess.get(_indexToAlgebraic(index));
     // If it's not my turn, I can't move (unless local pass-and-play, assumed yes for puzzle)
@@ -926,12 +928,10 @@ class _GameReplayPageState extends State<GameReplayPage>
     // the server analysis.
     double? staticCp;
     int? staticMate;
-    String? staticBest;
     final cachedEntry = _cachedAnalysis[_currentMoveIndex];
     if (cachedEntry != null) {
       staticCp = (cachedEntry['eval'] as num?)?.toDouble();
       staticMate = cachedEntry['mate'] as int?;
-      staticBest = cachedEntry['bestMove'] as String?;
     } else if (_currentMoveIndex >= 0 && _currentMoveIndex < _analysis.length) {
       final item = _analysis[_currentMoveIndex];
       if (item is Map) {
@@ -974,261 +974,365 @@ class _GameReplayPageState extends State<GameReplayPage>
           Colors.yellow.withValues(alpha: 0.25);
     }
 
+    final l10n = AppLocalizations.of(context)!;
+
     return Scaffold(
-        backgroundColor: AppColors.surface,
-        appBar: AppBar(
-          title: Text(AppLocalizations.of(context)!.translate('game_review'),
-              style: const TextStyle(color: Colors.white)),
-          iconTheme: const IconThemeData(color: Colors.white),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          actions: [
-            if (!_isPuzzleMode)
-              Row(
-                children: [
-                  Text(AppLocalizations.of(context)!.translate('live_analysis'),
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 12)),
-                  Switch(
-                    value: _isLiveAnalysis,
-                    onChanged: (val) => _toggleLiveAnalysis(),
-                    activeThumbColor: AppColors.primary,
-                  )
-                ],
-              )
-          ],
-        ),
-        body: Center(
-            child: SingleChildScrollView(
+      appBar: AppBar(
+        title: Text(l10n.translate(_isPuzzleMode ? 'daily_puzzle' : 'game_review')),
+        actions: [
+          if (!_isPuzzleMode)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.memory, size: 18, color: AppColors.textSecondary),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: Text(l10n.translate('live_analysis'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: 13)),
+                ),
+                const SizedBox(width: 4),
+                Switch(
+                  value: _isLiveAnalysis,
+                  onChanged: (val) => _toggleLiveAnalysis(),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+        ],
+      ),
+      // Everything fits on one screen: the board takes the space that the
+      // fixed rows around it leave free.
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (!_isPuzzleMode) ...[
                 _buildResultBanner(),
-                Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: _buildPlayerInfo(topPlayerName, topPlayerRating,
-                      !_isWhiteOrientation, topClock),
-                ),
+                const SizedBox(height: AppSpacing.sm),
+                _buildPlayerInfo(topPlayerName, topPlayerRating,
+                    !_isWhiteOrientation, topClock),
+                const SizedBox(height: AppSpacing.sm),
               ],
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
-                  final boardSize = constraints.maxWidth - 24 - 8;
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ValueListenableBuilder<_LiveEval?>(
-                        valueListenable: _live,
-                        builder: (context, live, _) {
-                          if (!_isLiveAnalysis) {
+                  const barWidth = 22.0;
+                  const gap = 6.0;
+                  final boardSize = math.max(
+                      0.0,
+                      math.min(constraints.maxWidth - barWidth - gap,
+                          constraints.maxHeight));
+                  return Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ValueListenableBuilder<_LiveEval?>(
+                          valueListenable: _live,
+                          builder: (context, live, _) {
+                            if (!_isLiveAnalysis) {
+                              final (text, value) =
+                                  _evalDisplay(staticCp, staticMate);
+                              return _buildEvalBar(
+                                  value, text, false, barWidth, boardSize);
+                            }
+                            final loading =
+                                live == null && _currentMoveIndex != -1;
                             final (text, value) =
-                                _evalDisplay(staticCp, staticMate);
-                            return _buildEvalBar(value, text, false, boardSize);
-                          }
-                          final loading = live == null && _currentMoveIndex != -1;
-                          final (text, value) =
-                              _evalDisplay(live?.cp, live?.mate);
-                          return _buildEvalBar(value, text, loading, boardSize);
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: boardSize,
-                        height: boardSize,
-                        child: RepaintBoundary(
-                          child: _buildBoard(
-                              fromIndex, toIndex, highlightColor, staticBest),
+                                _evalDisplay(live?.cp, live?.mate);
+                            return _buildEvalBar(
+                                value, text, loading, barWidth, boardSize);
+                          },
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: gap),
+                        SizedBox(
+                          width: boardSize,
+                          height: boardSize,
+                          child: RepaintBoundary(
+                            child:
+                                _buildBoard(fromIndex, toIndex, highlightColor),
+                          ),
+                        ),
+                      ],
+                    ),
                   );
                 }),
               ),
-              if (!_isPuzzleMode)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SizedBox(
-                      width: double.infinity,
-                      height: 100,
-                      child: EvaluationChart(
-                        analysisData: {
-                          ...(_analysis.asMap()),
-                          ..._cachedAnalysis
-                        },
-                        // _analysis is List, map keys are indices 0..N
-                        // _cachedAnalysis is Map<int, Map>
-                        // Merging them: prefer cached.
-                        // Actually _analysis has different format?
-                        // _analysis from server: List<dynamic> (maps).
-                        // We need to normalize this input for the chart.
-                        // The chart expects Map<int, dynamic> where value has 'eval' or 'mate'.
-                        // _analysis[i] has 'eval'/'mate'. _cachedAnalysis[i] has same.
-                        // So we can merge.
-                        totalMoves: _movesSan.length,
-                        currentMoveIndex: _currentMoveIndex,
-                        onMoveSelected: (index) {
-                          setState(() {
-                            _selectedSquare = null;
-                            _legalMoves = [];
-                            if (_movesSan.isEmpty) return;
-                            int target = index.clamp(0, _movesSan.length - 1);
-                            _currentMoveIndex = target;
+              if (!_isPuzzleMode) ...[
+                const SizedBox(height: AppSpacing.sm),
+                _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
+                    _isWhiteOrientation, bottomClock),
+                const SizedBox(height: AppSpacing.sm),
+                SizedBox(
+                  width: double.infinity,
+                  height: 64,
+                  child: EvaluationChart(
+                    // Engine results override the server analysis.
+                    analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
+                    totalMoves: _movesSan.length,
+                    currentMoveIndex: _currentMoveIndex,
+                    onMoveSelected: _goTo,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _buildMoveStrip(),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              _buildControls(l10n),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-                            // Logic to load board state at this index
-                            // Similar to _prevMove/_nextMove logic but jumping.
-                            if (target >= 0 && target < _fens.length) {
-                              _chess.load(_fens[target]);
-                              _initializeAnimatedPieces();
-                            }
-                          });
-                          _analyzeCurrentPosition();
-                        },
-                      )),
-                ),
-              if (!_isPuzzleMode)
-                Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
-                      _isWhiteOrientation, bottomClock),
-                ),
-              Container(
-                padding: const EdgeInsets.all(24),
+  /// Jumps to the position after move [index] (-1 = start position).
+  void _goTo(int index) {
+    if (_isPuzzleMode || !_fensReady || _movesSan.isEmpty) return;
+    final target = index.clamp(-1, _movesSan.length - 1);
+    final fen = _fenAt(target);
+    if (fen == null || target == _currentMoveIndex) return;
+    setState(() {
+      _selectedSquare = null;
+      _legalMoves = [];
+      _currentMoveIndex = target;
+      _chess.load(fen);
+      _initializeAnimatedPieces();
+    });
+    _analyzeCurrentPosition();
+  }
+
+  static const double _moveChipWidth = 78;
+
+  /// Keeps the current move centred in the move strip.
+  void _scrollMoveStripToCurrent() {
+    if (!_moveStrip.hasClients) return;
+    final position = _moveStrip.position;
+    final target = (_currentMoveIndex * _moveChipWidth -
+            position.viewportDimension / 2 +
+            _moveChipWidth / 2)
+        .clamp(0.0, position.maxScrollExtent);
+    _moveStrip.animateTo(target,
+        duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+  }
+
+  /// One horizontally scrolling line with every move; tap to jump.
+  Widget _buildMoveStrip() {
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _scrollMoveStripToCurrent());
+    return SizedBox(
+      height: 36,
+      child: ListView.builder(
+        controller: _moveStrip,
+        scrollDirection: Axis.horizontal,
+        itemExtent: _moveChipWidth,
+        itemCount: _movesSan.length,
+        itemBuilder: (context, i) {
+          final selected = i == _currentMoveIndex;
+          final number = i ~/ 2 + 1;
+          final label = i.isEven ? '$number. ${_movesSan[i]}' : _movesSan[i];
+          final quality = _moveColors[i];
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Material(
+              color: selected ? AppColors.primary : AppColors.surface,
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _goTo(i),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (_isPuzzleMode) ...[
-                      ElevatedButton.icon(
-                        onPressed: _showNextMoveHint,
-                        icon: const Icon(Icons.help_outline,
-                            color: Colors.orangeAccent),
-                        label: Text(
-                            AppLocalizations.of(context)!.translate('hint'),
-                            style: const TextStyle(color: Colors.white)),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white10),
+                    if (quality != null && !selected) ...[
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                            color: quality.withValues(alpha: 1),
+                            shape: BoxShape.circle),
                       ),
-                      ElevatedButton.icon(
-                        onPressed: _showFullSolution,
-                        icon: const Icon(Icons.play_circle_fill,
-                            color: Colors.greenAccent),
-                        label: Text(
-                            AppLocalizations.of(context)!.translate('solution'),
-                            style: const TextStyle(color: Colors.white)),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white10),
-                      ),
-                    ] else ...[
-                      IconButton(
-                        onPressed: _prevMove,
-                        icon: const Icon(Icons.arrow_back_ios,
-                            color: Colors.white),
-                        iconSize: 32,
-                      ),
-                      IconButton(
-                        onPressed: _nextMove,
-                        icon: const Icon(Icons.arrow_forward_ios,
-                            color: Colors.white),
-                        iconSize: 32,
-                      ),
+                      const SizedBox(width: 4),
                     ],
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? Colors.black
+                                    : i.isEven
+                                        ? AppColors.textPrimary
+                                        : AppColors.textSecondary)),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ],
-          ),
-        )));
+            ),
+          );
+        },
+      ),
+    );
   }
 
-  Widget _buildEvalBar(
-      double whiteWinChance, String evalText, bool isLoading, double height) {
-    const whiteColor = Colors.white;
-    final blackColor = Colors.grey[800]!;
-
-    return SizedBox(
-      width: 24,
-      height: height,
-      child: Column(
+  Widget _buildControls(AppLocalizations l10n) {
+    if (_isPuzzleMode) {
+      return Row(
         children: [
           Expanded(
-            flex: ((1.0 - whiteWinChance) * 100).toInt(),
-            child: Container(
-              decoration: BoxDecoration(
-                  color: blackColor,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(4))),
+            child: OutlinedButton.icon(
+              onPressed: _showNextMoveHint,
+              icon: const Icon(Icons.lightbulb_outline),
+              label: Text(l10n.translate('hint')),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.textPrimary,
+                  side: const BorderSide(color: AppColors.outline),
+                  minimumSize: const Size(0, 48)),
             ),
           ),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
-            flex: (whiteWinChance * 100).toInt(),
-            child: Container(
-              decoration: const BoxDecoration(
-                  color: whiteColor,
-                  borderRadius:
-                      BorderRadius.vertical(bottom: Radius.circular(4))),
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: isLoading
-                    ? const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(Colors.black),
-                        ),
-                      )
-                    : Text(evalText,
-                        style: const TextStyle(
-                            color: Colors.black,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold)),
-              ),
+            child: FilledButton.icon(
+              onPressed: _showFullSolution,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: Text(l10n.translate('solution')),
             ),
           ),
+        ],
+      );
+    }
+
+    final atStart = _currentMoveIndex < 0;
+    final atEnd = _currentMoveIndex >= _movesSan.length - 1;
+    Widget button(IconData icon, String tooltipKey, VoidCallback? onPressed) =>
+        Expanded(
+          child: IconButton(
+            onPressed: onPressed,
+            tooltip: l10n.translate(tooltipKey),
+            icon: Icon(icon),
+            iconSize: 28,
+            color: AppColors.textPrimary,
+            disabledColor: AppColors.textMuted,
+            constraints: const BoxConstraints(minHeight: 52),
+          ),
+        );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppSpacing.radius),
+        border: Border.all(color: AppColors.outline),
+      ),
+      child: Row(
+        children: [
+          button(Icons.first_page_rounded, 'move_first',
+              atStart ? null : () => _goTo(-1)),
+          button(Icons.chevron_left_rounded, 'move_prev',
+              atStart ? null : _prevMove),
+          button(Icons.chevron_right_rounded, 'move_next',
+              atEnd ? null : _nextMove),
+          button(Icons.last_page_rounded, 'move_last',
+              atEnd ? null : () => _goTo(_movesSan.length - 1)),
         ],
       ),
     );
   }
 
-  Widget _buildBoard(int? highlightFrom, int? highlightTo,
-      Color? highlightColor, String? staticBestMove) {
-    return Container(
-      decoration: BoxDecoration(
-          border: Border.all(color: Colors.white10, width: 4),
-          borderRadius: BorderRadius.circular(4)),
+  Widget _buildEvalBar(double whiteWinChance, String evalText, bool isLoading,
+      double width, double height) {
+    final whiteFlex = (whiteWinChance * 1000).round().clamp(0, 1000);
+    final whiteOnTop = !_isWhiteOrientation;
+    final whitePart = Expanded(
+        flex: whiteFlex, child: Container(color: const Color(0xFFE8ECEF)));
+    final blackPart = Expanded(
+        flex: 1000 - whiteFlex,
+        child: Container(color: const Color(0xFF2B3238)));
+
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Stack(
+          children: [
+            Column(
+                children:
+                    whiteOnTop ? [whitePart, blackPart] : [blackPart, whitePart]),
+            // The number sits at the bottom, on a pill readable over either
+            // colour.
+            Positioned(
+              left: 1,
+              right: 1,
+              bottom: 3,
+              child: isLoading
+                  ? const Center(
+                      child: SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2)))
+                  : Container(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      decoration: BoxDecoration(
+                          color: AppColors.background.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(4)),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(evalText,
+                            maxLines: 1,
+                            textScaler: TextScaler.noScaling,
+                            style: const TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const Color _lightSquare = Color(0xFFE9EDF0);
+  static const Color _darkSquare = Color(0xFF7D8F9C);
+
+  Widget _buildBoard(
+      int? highlightFrom, int? highlightTo, Color? highlightColor) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
       child: LayoutBuilder(builder: (context, constraints) {
         final squareSize = constraints.maxWidth / 8;
+        final coordStyle = TextStyle(
+            fontSize: math.max(8, squareSize * 0.2),
+            height: 1,
+            fontWeight: FontWeight.w700);
 
         return Stack(
           children: [
             // Layer 1: Squares & Highlights
             GridView.builder(
+              padding: EdgeInsets.zero,
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 8),
               itemCount: 64,
               itemBuilder: (context, index) {
-                int displayIndex = index;
-                if (!_isWhiteOrientation) displayIndex = 63 - index;
+                // Index 0 is a8; black orientation shows the board rotated.
+                final actualIndex = _isWhiteOrientation ? index : 63 - index;
+                final int rank = 7 - (actualIndex ~/ 8);
+                final int file = actualIndex % 8;
 
-                final int rank = 7 - (displayIndex ~/ 8);
-                final int file = displayIndex % 8;
-
-                final int actualIndex = displayIndex;
-                if (!_isWhiteOrientation) {
-                  // Black orientation: Top Left is h1 (63).
-                  // Grid 0 -> h1 (63).
-                  // Grid 63 -> a8 (0).
-                  // My displayIndex calculation: 63 - index.
-                  // Grid 0 -> 63. Grid 63 -> 0.
-                  // So actualIndex = displayIndex is correct!
-                }
-
-                final Color baseColor = (rank + file) % 2 != 0
-                    ? const Color(0xFFF0D9B5)
-                    : const Color(0xFFB58863);
+                final Color baseColor =
+                    (rank + file) % 2 != 0 ? _lightSquare : _darkSquare;
 
                 Color? cellColor;
                 if (actualIndex == highlightFrom ||
@@ -1237,14 +1341,12 @@ class _GameReplayPageState extends State<GameReplayPage>
                 }
 
                 if (_selectedSquare == actualIndex) {
-                  cellColor = Colors.green.withValues(alpha: 0.8);
+                  cellColor = AppColors.primary.withValues(alpha: 0.55);
                 } else if (_legalMoves.contains(actualIndex)) {
-                  if (cellColor != null) {
-                    cellColor = Color.alphaBlend(
-                        Colors.blue.withValues(alpha: 0.5), cellColor);
-                  } else {
-                    cellColor = Colors.blue.withValues(alpha: 0.5);
-                  }
+                  final hint = AppColors.primary.withValues(alpha: 0.3);
+                  cellColor = cellColor == null
+                      ? hint
+                      : Color.alphaBlend(hint, cellColor);
                 }
 
                 return GestureDetector(
@@ -1258,11 +1360,11 @@ class _GameReplayPageState extends State<GameReplayPage>
               },
             ),
 
-            // Layer 2: Engine best move
+            // Layer 2: Engine best move, only while live analysis is on.
             ValueListenableBuilder<_LiveEval?>(
               valueListenable: _live,
               builder: (context, live, _) {
-                final bm = _isLiveAnalysis ? live?.bestMove : staticBestMove;
+                final bm = _isLiveAnalysis ? live?.bestMove : null;
                 if (bm == null || bm.length < 4) return const SizedBox.shrink();
                 return Stack(
                   children: [
@@ -1277,8 +1379,8 @@ class _GameReplayPageState extends State<GameReplayPage>
                           height: squareSize,
                           child: IgnorePointer(
                             child: Container(
-                                color: Colors.greenAccent
-                                    .withValues(alpha: 0.45)),
+                                color:
+                                    AppColors.success.withValues(alpha: 0.5)),
                           ),
                         );
                       }),
@@ -1287,34 +1389,7 @@ class _GameReplayPageState extends State<GameReplayPage>
               },
             ),
 
-            // Layer 3: Coordinates
-            ...List.generate(8, (i) {
-              final rankVal = _isWhiteOrientation ? 8 - i : i + 1;
-              return Positioned(
-                top: i * squareSize + 2,
-                left: 2,
-                child: Text("$rankVal",
-                    style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey[800])),
-              );
-            }),
-            ...List.generate(8, (i) {
-              final fileChar = String.fromCharCode(
-                  'a'.codeUnitAt(0) + (_isWhiteOrientation ? i : 7 - i));
-              return Positioned(
-                bottom: 2,
-                left: i * squareSize + squareSize - 12,
-                child: Text(fileChar,
-                    style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey[800])),
-              );
-            }),
-
-            // Layer 4: Animated Pieces
+            // Layer 3: Animated Pieces
             ..._animatedPieces.map((p) {
               double top, left;
               if (_isWhiteOrientation) {
@@ -1334,10 +1409,40 @@ class _GameReplayPageState extends State<GameReplayPage>
                 width: squareSize,
                 height: squareSize,
                 child: IgnorePointer(
-                    child: _getPieceWidgetByType(
-                        p.type, p.isWhite, squareSize * 0.85)),
+                    child: Center(
+                  child: _getPieceWidgetByType(
+                      p.type, p.isWhite, squareSize * 0.88),
+                )),
               );
             }),
+
+            // Layer 4: Coordinates, above the pieces so they stay readable.
+            // Ranks in the left column, files in the bottom row; each takes
+            // the colour of the opposite square.
+            for (int i = 0; i < 8; i++)
+              Positioned(
+                top: i * squareSize + 2,
+                left: 2,
+                child: IgnorePointer(
+                  child: Text('${_isWhiteOrientation ? 8 - i : i + 1}',
+                      textScaler: TextScaler.noScaling,
+                      style: coordStyle.copyWith(
+                          color: i.isEven ? _darkSquare : _lightSquare)),
+                ),
+              ),
+            for (int i = 0; i < 8; i++)
+              Positioned(
+                bottom: 2,
+                right: (7 - i) * squareSize + 2,
+                child: IgnorePointer(
+                  child: Text(
+                      String.fromCharCode('a'.codeUnitAt(0) +
+                          (_isWhiteOrientation ? i : 7 - i)),
+                      textScaler: TextScaler.noScaling,
+                      style: coordStyle.copyWith(
+                          color: i.isEven ? _lightSquare : _darkSquare)),
+                ),
+              ),
           ],
         );
       }),
@@ -1346,141 +1451,127 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   Widget _buildPlayerInfo(
       String name, dynamic rating, bool isWhite, String time) {
+    final text = Theme.of(context).textTheme;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
+        Container(
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+              color: isWhite ? Colors.white : Colors.black,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.textMuted)),
+        ),
+        const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Row(
             children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                    color: isWhite ? Colors.white : Colors.black,
-                    border: Border.all(color: Colors.grey),
-                    borderRadius: BorderRadius.circular(4)),
-              ),
-              const SizedBox(width: 8),
               Flexible(
                 child: Text(name,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16)),
+                    style: text.titleSmall?.copyWith(fontSize: 15)),
               ),
               if (rating != null) ...[
-                const SizedBox(width: 8),
-                Text("($rating)",
-                    style: const TextStyle(color: Colors.grey, fontSize: 14)),
+                const SizedBox(width: 6),
+                Text('$rating',
+                    maxLines: 1,
+                    style: text.bodySmall
+                        ?.copyWith(fontFeatures: AppTheme.tabular)),
               ],
             ],
           ),
         ),
+        const SizedBox(width: AppSpacing.sm),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-              color: Colors.grey[800],
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white10)),
-          child: Row(
-            children: [
-              const Icon(Icons.timer, color: Colors.white70, size: 16),
-              const SizedBox(width: 6),
-              Text(time,
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: 'monospace',
-                      fontSize: 16)),
-            ],
-          ),
+              color: AppColors.surfaceHigh,
+              borderRadius: BorderRadius.circular(8)),
+          child: Text(time,
+              maxLines: 1,
+              style: text.titleSmall?.copyWith(
+                  fontSize: 15, fontFeatures: AppTheme.tabular)),
         ),
       ],
     );
   }
 
+  /// One line: who won and how the game ended.
   Widget _buildResultBanner() {
-    final winner = widget.gameData['winner'];
-    final status = widget.gameData['status']; // e.g. mate, resign, outoftime
-
+    final l10n = AppLocalizations.of(context)!;
+    final winner = widget.gameData['winner']?.toString().toLowerCase();
+    final status = widget.gameData['status']?.toString().toLowerCase();
     if (winner == null && status == null) return const SizedBox.shrink();
 
-    String resultText = AppLocalizations.of(context)!.translate('game_over');
-    Color color = Colors.grey;
-    IconData icon = Icons.info_outline;
+    final whiteName = widget.gameData['players']?['white']?['user']?['name']
+            ?.toString()
+            .trim()
+            .toLowerCase() ??
+        '';
+    final blackName = widget.gameData['players']?['black']?['user']?['name']
+            ?.toString()
+            .trim()
+            .toLowerCase() ??
+        '';
+    final me = widget.currentUsername.trim().toLowerCase();
+    final myColor = me == whiteName
+        ? 'white'
+        : me == blackName
+            ? 'black'
+            : null;
 
-    bool? isWhite;
-    // Determine my color (reusing logic from GameListPage mostly)
-    if (widget.gameData['players'] != null) {
-      final whiteName =
-          widget.gameData['players']['white']?['user']?['name']?.toString() ??
-              '';
-      final cleanWhite = whiteName.trim().toLowerCase();
-      final cleanUser = widget.currentUsername.trim().toLowerCase();
-      if (cleanWhite == cleanUser) {
-        isWhite = true;
-      } else {
-        // Assume black if not white (simplification)
-        isWhite = false;
-      }
-    }
-
+    final String result;
+    final Color color;
+    final IconData icon;
     if (winner == null || winner == 'draw') {
-      resultText = AppLocalizations.of(context)!.translate('draw');
-      color = Colors.grey;
-      icon = Icons.handshake;
+      result = l10n.translate('draw');
+      color = AppColors.textSecondary;
+      icon = Icons.handshake_outlined;
+    } else if (myColor == null) {
+      result = l10n.translate(winner == 'white' ? 'white_won' : 'black_won');
+      color = AppColors.textPrimary;
+      icon = Icons.emoji_events_outlined;
+    } else if (winner == myColor) {
+      result = l10n.translate('win');
+      color = AppColors.success;
+      icon = Icons.emoji_events_outlined;
     } else {
-      final w = winner.toString().toLowerCase();
-      if (isWhite != null) {
-        if (w == (isWhite ? 'white' : 'black')) {
-          resultText = AppLocalizations.of(context)!.translate('win');
-          color = AppColors.success; // Green
-          icon = Icons.emoji_events;
-        } else {
-          resultText = AppLocalizations.of(context)!.translate('loss');
-          color = AppColors.error; // Red
-          icon = Icons.close;
-        }
-      } else {
-        // Unknown user color, just show who won
-        resultText = w == 'white'
-            ? AppLocalizations.of(context)!.translate('white_won')
-            : AppLocalizations.of(context)!.translate('black_won');
-        color = AppColors.success;
-      }
+      result = l10n.translate('loss');
+      color = AppColors.error;
+      icon = Icons.close_rounded;
     }
 
-    // Detail text (status)
-    String detail = "";
-    if (status != null) {
-      final s = status.toString().toLowerCase();
-      if (s == 'mate') {
-        detail = AppLocalizations.of(context)!.translate('by_mate');
-      } else if (s == 'resign') {
-        detail = AppLocalizations.of(context)!.translate('by_resign');
-      } else if (s == 'outoftime' || s == 'timeout') {
-        detail = AppLocalizations.of(context)!.translate('by_time');
-      } else if (s == 'draw') {
-        detail = AppLocalizations.of(context)!.translate('by_agreement');
-      } else if (s == 'stalemate') {
-        detail = AppLocalizations.of(context)!.translate('by_stalemate');
-      }
-      // Add more if needed
-    }
+    const details = {
+      'mate': 'by_mate',
+      'resign': 'by_resign',
+      'outoftime': 'by_time',
+      'timeout': 'by_abandon',
+      'draw': 'by_agreement',
+      'stalemate': 'by_stalemate',
+    };
+    final detailKey = details[status];
+    final label = detailKey == null
+        ? result
+        : '$result · ${l10n.translate(detailKey)}';
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-      color: color.withValues(alpha: 0.15),
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
+      decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSmall)),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 8),
-          Text(
-            "$resultText${detail.isNotEmpty ? ' • $detail' : ''}",
-            style: TextStyle(color: color, fontWeight: FontWeight.bold),
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: color, fontSize: 14, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
