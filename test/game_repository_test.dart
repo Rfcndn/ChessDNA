@@ -216,4 +216,27 @@ void main() {
     expect(status('abandoned'), 'timeout');
     expect(status('resigned'), 'resign');
   });
+
+  test('connect reports the account before its games are loaded', () async {
+    lichess.games = [game('g1', 1000)];
+    bool? connectedAtValidation;
+    int? gamesAtValidation;
+    await repo.connect(GamePlatform.lichess, 'me', onValidated: () {
+      final state = repo.of(GamePlatform.lichess);
+      connectedAtValidation = state.isConnected;
+      gamesAtValidation = state.games.length;
+    });
+    expect(connectedAtValidation, isTrue);
+    expect(gamesAtValidation, 0);
+    expect(repo.of(GamePlatform.lichess).games, hasLength(1));
+  });
+
+  test('Chess.com archives newer than the paging point are skipped', () {
+    final until = DateTime.utc(2026, 10, 15).millisecondsSinceEpoch;
+    const base = 'https://api.chess.com/pub/player/me/games';
+    expect(ChessComService.archiveIsAfter('$base/2026/11', until), isTrue);
+    expect(ChessComService.archiveIsAfter('$base/2026/10', until), isFalse);
+    expect(ChessComService.archiveIsAfter('$base/2025/12', until), isFalse);
+    expect(ChessComService.archiveIsAfter('$base/odd', until), isFalse);
+  });
 }

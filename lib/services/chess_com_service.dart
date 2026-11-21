@@ -20,6 +20,7 @@ class ChessComService {
     final archiveUrls = List<String>.from(
             (jsonDecode(archivesRes.body) as Map)['archives'] ?? const [])
         .reversed
+        .where((url) => until == null || !archiveIsAfter(url, until))
         .toList();
 
     final games = <Map<String, dynamic>>[];
@@ -27,7 +28,9 @@ class ChessComService {
     for (int i = 0; i < archiveUrls.length && games.length < count; i += 2) {
       final batch = archiveUrls.skip(i).take(2).toList();
       final months = await Future.wait(batch.map((url) async {
-        final response = await ApiClient.get(Uri.parse(url));
+        // A busy month of a very active player is several megabytes.
+        final response = await ApiClient.get(Uri.parse(url),
+            timeout: const Duration(seconds: 40));
         final body = response.body;
         return Isolate.run(() => normalizeArchive(body, until));
       }));
@@ -37,6 +40,18 @@ class ChessComService {
       }
     }
     return games;
+  }
+
+  /// True when the monthly archive at [url] (".../games/YYYY/MM") starts
+  /// after [until] (ms), so none of its games can be older than [until].
+  /// Unrecognised URLs are kept.
+  @visibleForTesting
+  static bool archiveIsAfter(String url, int until) {
+    final match = RegExp(r'/(\d{4})/(\d{2})/?$').firstMatch(url);
+    if (match == null) return false;
+    final monthStart = DateTime.utc(
+        int.parse(match.group(1)!), int.parse(match.group(2)!));
+    return monthStart.millisecondsSinceEpoch > until;
   }
 
   Future<Map<String, dynamic>?> fetchUserStats(String username) async {

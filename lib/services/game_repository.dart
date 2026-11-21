@@ -108,8 +108,15 @@ class GameRepository extends ChangeNotifier {
   }
 
   /// Validates [username], stores it and loads its recent games.
-  /// Throws [AppException] if the account doesn't exist or can't be reached.
-  Future<void> connect(GamePlatform platform, String username) async {
+  ///
+  /// The account counts as connected as soon as its profile is found;
+  /// [onValidated] is called at that point, before the games are fetched,
+  /// which can take a while for accounts with very large archives. Throws
+  /// [AppException] if the account doesn't exist or can't be reached; a
+  /// failure after validation leaves the account connected with whatever
+  /// games were cached.
+  Future<void> connect(GamePlatform platform, String username,
+      {void Function()? onValidated}) async {
     final state = of(platform);
     state
       ..loading = true
@@ -118,17 +125,23 @@ class GameRepository extends ChangeNotifier {
     try {
       final profile = await _fetchProfile(platform, username);
       final cached = await _storage.getCachedGames(platform.label, username);
-      final fresh = await _fetchGames(platform, username, _initialCount);
 
-      if (state.username != null &&
-          state.username!.toLowerCase() != username.toLowerCase()) {
-        await _storage.clearCachedGames(platform.label, state.username!);
-      }
+      final previous = state.username;
       state
         ..username = username
         ..profile = profile
-        ..games = _merge(fresh, cached);
+        ..games = cached;
       await _storage.setAccount(platform.label, username);
+      if (previous != null &&
+          previous.toLowerCase() != username.toLowerCase()) {
+        await _storage.clearCachedGames(platform.label, previous);
+      }
+      notifyListeners();
+      onValidated?.call();
+
+      final fresh = await _fetchGames(platform, username, _initialCount);
+      if (state.username != username) return; // switched meanwhile
+      state.games = _merge(fresh, cached);
       await _storage.saveCachedGames(platform.label, username, state.games);
     } on AppException catch (e) {
       state.error = e;

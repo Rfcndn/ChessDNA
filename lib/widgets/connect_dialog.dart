@@ -7,10 +7,15 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
 /// Asks for a username and connects from inside the dialog, so a wrong
-/// username can be corrected without typing it again.
+/// username can be corrected without typing it again. The dialog closes as
+/// soon as the account is found; loading its games continues behind it.
 class ConnectDialog extends StatefulWidget {
   final GamePlatform platform;
-  final Future<void> Function(String username) onConnect;
+
+  /// Connects [username] and calls [onValidated] once the account exists.
+  /// Errors before that point are shown in the dialog.
+  final Future<void> Function(String username, VoidCallback onValidated)
+      onConnect;
 
   const ConnectDialog(
       {super.key, required this.platform, required this.onConnect});
@@ -21,12 +26,14 @@ class ConnectDialog extends StatefulWidget {
 
 class _ConnectDialogState extends State<ConnectDialog> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _focus = FocusNode();
   bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -39,7 +46,9 @@ class _ConnectDialogState extends State<ConnectDialog> {
       _error = null;
     });
     try {
-      await widget.onConnect(username);
+      await widget.onConnect(username, () {
+        if (mounted) Navigator.pop(context);
+      });
       if (mounted) Navigator.pop(context);
     } on AppException catch (e) {
       if (!mounted) return;
@@ -47,6 +56,10 @@ class _ConnectDialogState extends State<ConnectDialog> {
         _busy = false;
         _error = l10n.translate(e.l10nKey);
       });
+      // Ready to be corrected: keyboard back up, old text selected.
+      _focus.requestFocus();
+      _controller.selection = TextSelection(
+          baseOffset: 0, extentOffset: _controller.text.length);
     }
   }
 
@@ -65,12 +78,16 @@ class _ConnectDialogState extends State<ConnectDialog> {
           const SizedBox(height: AppSpacing.lg),
           TextField(
             controller: _controller,
+            focusNode: _focus,
             autofocus: true,
             autocorrect: false,
             enableSuggestions: false,
-            enabled: !_busy,
+            readOnly: _busy,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             style: const TextStyle(color: AppColors.textPrimary),
             decoration: InputDecoration(
               hintText: l10n.translate('username_hint'),

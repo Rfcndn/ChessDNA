@@ -133,7 +133,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_gladiator_sub'),
                     icon: Icons.api, // Sword-like
-                    color: Colors.orangeAccent,
+                    color: AppColors.primary,
                     kind: _StatKind.gladiator,
                     stat: gladiator,
                     valueLabel:
@@ -147,7 +147,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_victim_sub'),
                     icon: Icons.heart_broken,
-                    color: Colors.redAccent,
+                    color: AppColors.error,
                     kind: _StatKind.victim,
                     stat: victim,
                     valueLabel:
@@ -161,7 +161,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_marathoner_sub'),
                     icon: Icons.directions_run,
-                    color: Colors.blueAccent,
+                    color: AppColors.primary,
                     kind: _StatKind.marathoner,
                     stat: marathoner,
                     valueLabel:
@@ -175,7 +175,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_assassin_sub'),
                     icon: Icons.gps_fixed, // Target
-                    color: Colors.purpleAccent,
+                    color: AppColors.primary,
                     kind: _StatKind.assassin,
                     stat: assassin,
                     valueLabel:
@@ -189,7 +189,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_enemy_sub'),
                     icon: Icons.warning_amber_rounded,
-                    color: Colors.deepOrangeAccent,
+                    color: AppColors.error,
                     kind: _StatKind.enemy,
                     stat: stats.enemy,
                     valueLabel:
@@ -202,11 +202,11 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_time_master_sub'),
                     icon: Icons.timer,
-                    color: Colors.cyanAccent,
+                    color: AppColors.primary,
                     mainText:
-                        "${stats.winsByFlag} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByFlag} ${AppLocalizations.of(context)!.translate('losses_short')}",
-                    footerText: _calcPercentage(
-                        context, stats.winsByFlag, stats.lossesByFlag),
+                        _winRate(context, stats.winsByFlag, stats.lossesByFlag),
+                    footerText:
+                        _wonLost(context, stats.winsByFlag, stats.lossesByFlag),
                   ),
                   _buildGenericStatCard(
                     title: AppLocalizations.of(context)!
@@ -214,10 +214,10 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_resignation_sub'),
                     icon: Icons.flag,
-                    color: Colors.pinkAccent,
-                    mainText:
-                        "${stats.winsByResign} ${AppLocalizations.of(context)!.translate('wins_short')} / ${stats.lossesByResign} ${AppLocalizations.of(context)!.translate('losses_short')}",
-                    footerText: _calcPercentage(
+                    color: AppColors.primary,
+                    mainText: _winRate(
+                        context, stats.winsByResign, stats.lossesByResign),
+                    footerText: _wonLost(
                         context, stats.winsByResign, stats.lossesByResign),
                   ),
                   _buildGenericStatCard(
@@ -226,7 +226,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_best_moves_sub'),
                     icon: Icons.trending_up,
-                    color: Colors.greenAccent,
+                    color: AppColors.primary,
                     mainText: stats.mostFrequentMove.key,
                     footerText:
                         "${stats.mostFrequentMove.value} ${AppLocalizations.of(context)!.translate('times_suffix')}",
@@ -236,7 +236,7 @@ class PlayerDetailSheet extends StatelessWidget {
                         AppLocalizations.of(context)!
                             .translate('stat_best_moves'),
                         stats.pieceStats,
-                        Colors.greenAccent,
+                        AppColors.primary,
                         Icons.trending_up,
                         showMoves: true),
                   ),
@@ -246,7 +246,7 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_opening_sub'),
                     icon: Icons.book,
-                    color: Colors.amberAccent,
+                    color: AppColors.primary,
                     mainText: _getTopOpening(context, stats),
                     footerText: _getTopOpeningCount(context, stats),
                   ),
@@ -256,9 +256,8 @@ class PlayerDetailSheet extends StatelessWidget {
                     subtitle: AppLocalizations.of(context)!
                         .translate('stat_comeback_sub'),
                     icon: Icons.replay_circle_filled, // Comeback icon
-                    color: Colors.tealAccent,
-                    mainText:
-                        "${stats.comebackWins} ${AppLocalizations.of(context)!.translate('wins_label')}",
+                    color: AppColors.primary,
+                    mainText: '${stats.comebackWins}',
                     footerText:
                         AppLocalizations.of(context)!.translate('from_losing'),
                   ),
@@ -272,17 +271,20 @@ class PlayerDetailSheet extends StatelessWidget {
     );
   }
 
-  String _calcPercentage(BuildContext context, int w, int l) {
-    int total = w + l;
-    if (total == 0) return AppLocalizations.of(context)!.translate('none');
-    double rate = (w / total) * 100;
-    return "${AppLocalizations.of(context)!.translate('win_rate_prefix')}: ${_percent(context, rate)}";
+  /// Share of wins among games that ended this way, or a dash for none.
+  String _winRate(BuildContext context, int w, int l) =>
+      w + l == 0 ? '–' : _percent(context, w / (w + l) * 100);
+
+  String _wonLost(BuildContext context, int w, int l) {
+    final l10n = AppLocalizations.of(context)!;
+    return '${l10n.translate('won_count').replaceAll('{n}', '$w')} · '
+        '${l10n.translate('lost_count').replaceAll('{n}', '$l')}';
   }
 
   String _percent(BuildContext context, double value) =>
       NumberFormat.decimalPercentPattern(
               locale: Localizations.localeOf(context).toString(),
-              decimalDigits: 1)
+              decimalDigits: 0)
           .format(value / 100);
 
   Widget _buildGenericStatCard({
@@ -311,10 +313,10 @@ class PlayerDetailSheet extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -322,8 +324,10 @@ class PlayerDetailSheet extends StatelessWidget {
             ],
           ),
           Text(subtitle,
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.5), fontSize: 10)),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 11, height: 1.2)),
           const Spacer(),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -339,10 +343,10 @@ class PlayerDetailSheet extends StatelessWidget {
           ),
           Text(
             footerText,
-            style: TextStyle(
-                color: color.withValues(alpha: 0.8),
-                fontSize: 10,
-                fontWeight: FontWeight.bold),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 11),
           ),
         ],
       ),
@@ -391,10 +395,10 @@ class PlayerDetailSheet extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -403,14 +407,18 @@ class PlayerDetailSheet extends StatelessWidget {
               ],
             ),
             Text(subtitle,
-                style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.5), fontSize: 10)),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: AppColors.textSecondary, fontSize: 11, height: 1.2)),
             const Spacer(),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                AppLocalizations.of(context)!.upper(pieceName),
+                rawValue == 0
+                    ? '–'
+                    : AppLocalizations.of(context)!.upper(pieceName),
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -418,17 +426,20 @@ class PlayerDetailSheet extends StatelessWidget {
                 ),
               ),
             ),
-            Text(
-              valueLabel,
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-            Text(
-              "${AppLocalizations.of(context)!.translate('avg_prefix')}: ${perGame.toStringAsFixed(2)}",
-              style: TextStyle(
-                  color: color.withValues(alpha: 0.8),
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold),
-            ),
+            if (rawValue > 0) ...[
+              Text(
+                valueLabel,
+                style: const TextStyle(
+                    color: AppColors.textSecondary, fontSize: 12),
+              ),
+              Text(
+                "${AppLocalizations.of(context)!.translate('avg_prefix')}: ${perGame.toStringAsFixed(2)}",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: AppColors.textSecondary, fontSize: 11),
+              ),
+            ],
           ],
         ),
       ),
@@ -462,7 +473,7 @@ class PlayerDetailSheet extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xFF1E1E1E),
+        backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -541,11 +552,11 @@ class PlayerDetailSheet extends StatelessWidget {
                                   children: [
                                     Text("• ${e.key}",
                                         style: const TextStyle(
-                                            color: Colors.white70)),
+                                            color: AppColors.textSecondary)),
                                     const Spacer(),
                                     Text("${e.value}",
                                         style: const TextStyle(
-                                            color: Colors.white38)),
+                                            color: AppColors.textMuted)),
                                   ],
                                 ),
                               );
@@ -610,7 +621,7 @@ class PlayerDetailSheet extends StatelessWidget {
                         ),
                         children: [
                           if (moveDetails.isNotEmpty) ...[
-                            const Divider(color: Colors.white10),
+                            const Divider(color: AppColors.outline),
                             ...moveDetails,
                           ],
                           const SizedBox(height: 8),
@@ -680,13 +691,14 @@ class PlayerDetailSheet extends StatelessWidget {
     return Column(
       children: [
         Text(AppLocalizations.of(context)!.translate('activity_heatmap'),
-            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(height: 8),
         AspectRatio(
           aspectRatio: 1.0,
           child: Container(
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.white30),
+              border: Border.all(color: AppColors.outline),
             ),
             child: GridView.builder(
               physics: const NeverScrollableScrollPhysics(),

@@ -568,7 +568,11 @@ class _GameReplayPageState extends State<GameReplayPage>
 
     // Try move
     // Note: promotion defaults to queen for simple tap
-    final moveMap = {'from': fromAlg, 'to': toAlg, 'promotion': promotion ?? 'q'};
+    final moveMap = {
+      'from': fromAlg,
+      'to': toAlg,
+      'promotion': promotion ?? 'q'
+    };
 
     // We need to find if this move is legal first? generate_moves check?
     // _chess.move checks legality.
@@ -590,7 +594,7 @@ class _GameReplayPageState extends State<GameReplayPage>
         _movesSan.add("${moveMap['from']}${moveMap['to']}");
         _moveSquares.add((moveMap['from']!, moveMap['to']!));
       }
-      
+
       setState(() {
         _selectedSquare = null;
         _legalMoves = [];
@@ -978,13 +982,15 @@ class _GameReplayPageState extends State<GameReplayPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.translate(_isPuzzleMode ? 'daily_puzzle' : 'game_review')),
+        title: Text(
+            l10n.translate(_isPuzzleMode ? 'daily_puzzle' : 'game_review')),
         actions: [
           if (!_isPuzzleMode)
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.memory, size: 18, color: AppColors.textSecondary),
+                const Icon(Icons.memory,
+                    size: 18, color: AppColors.textSecondary),
                 const SizedBox(width: 6),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 110),
@@ -1018,10 +1024,15 @@ class _GameReplayPageState extends State<GameReplayPage>
                     !_isWhiteOrientation, topClock),
                 const SizedBox(height: AppSpacing.sm),
               ],
+              if (_isPuzzleMode) ...[
+                _buildPuzzleBanner(l10n),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
-                  const barWidth = 22.0;
-                  const gap = 6.0;
+                  // A puzzle has no evaluation to show.
+                  final barWidth = _isPuzzleMode ? 0.0 : 22.0;
+                  final gap = _isPuzzleMode ? 0.0 : 6.0;
                   final boardSize = math.max(
                       0.0,
                       math.min(constraints.maxWidth - barWidth - gap,
@@ -1030,24 +1041,25 @@ class _GameReplayPageState extends State<GameReplayPage>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        ValueListenableBuilder<_LiveEval?>(
-                          valueListenable: _live,
-                          builder: (context, live, _) {
-                            if (!_isLiveAnalysis) {
+                        if (!_isPuzzleMode)
+                          ValueListenableBuilder<_LiveEval?>(
+                            valueListenable: _live,
+                            builder: (context, live, _) {
+                              if (!_isLiveAnalysis) {
+                                final (text, value) =
+                                    _evalDisplay(staticCp, staticMate);
+                                return _buildEvalBar(
+                                    value, text, false, barWidth, boardSize);
+                              }
+                              final loading =
+                                  live == null && _currentMoveIndex != -1;
                               final (text, value) =
-                                  _evalDisplay(staticCp, staticMate);
+                                  _evalDisplay(live?.cp, live?.mate);
                               return _buildEvalBar(
-                                  value, text, false, barWidth, boardSize);
-                            }
-                            final loading =
-                                live == null && _currentMoveIndex != -1;
-                            final (text, value) =
-                                _evalDisplay(live?.cp, live?.mate);
-                            return _buildEvalBar(
-                                value, text, loading, barWidth, boardSize);
-                          },
-                        ),
-                        const SizedBox(width: gap),
+                                  value, text, loading, barWidth, boardSize);
+                            },
+                          ),
+                        SizedBox(width: gap),
                         SizedBox(
                           width: boardSize,
                           height: boardSize,
@@ -1086,6 +1098,42 @@ class _GameReplayPageState extends State<GameReplayPage>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// Tells the solver which side they play, then that the puzzle is solved.
+  Widget _buildPuzzleBanner(AppLocalizations l10n) {
+    final color = _isPuzzleSolved ? AppColors.success : AppColors.warning;
+    final label = _isPuzzleSolved
+        ? l10n.translate('puzzle_solved')
+        : l10n.translate(_isWhiteOrientation
+            ? 'puzzle_white_to_move'
+            : 'puzzle_black_to_move');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
+      decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSmall)),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+              _isPuzzleSolved
+                  ? Icons.check_circle_outline
+                  : Icons.extension_outlined,
+              color: color,
+              size: 18),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: color, fontSize: 14, fontWeight: FontWeight.w600)),
+          ),
+        ],
       ),
     );
   }
@@ -1265,8 +1313,9 @@ class _GameReplayPageState extends State<GameReplayPage>
         child: Stack(
           children: [
             Column(
-                children:
-                    whiteOnTop ? [whitePart, blackPart] : [blackPart, whitePart]),
+                children: whiteOnTop
+                    ? [whitePart, blackPart]
+                    : [blackPart, whitePart]),
             // The number sits at the bottom, on a pill readable over either
             // colour.
             Positioned(
@@ -1368,7 +1417,10 @@ class _GameReplayPageState extends State<GameReplayPage>
                 if (bm == null || bm.length < 4) return const SizedBox.shrink();
                 return Stack(
                   children: [
-                    for (final square in [bm.substring(0, 2), bm.substring(2, 4)])
+                    for (final square in [
+                      bm.substring(0, 2),
+                      bm.substring(2, 4)
+                    ])
                       Builder(builder: (context) {
                         final (row, col) =
                             _screenCell(_algebraicToIndex(square));
@@ -1490,8 +1542,8 @@ class _GameReplayPageState extends State<GameReplayPage>
               borderRadius: BorderRadius.circular(8)),
           child: Text(time,
               maxLines: 1,
-              style: text.titleSmall?.copyWith(
-                  fontSize: 15, fontFeatures: AppTheme.tabular)),
+              style: text.titleSmall
+                  ?.copyWith(fontSize: 15, fontFeatures: AppTheme.tabular)),
         ),
       ],
     );
@@ -1551,9 +1603,8 @@ class _GameReplayPageState extends State<GameReplayPage>
       'stalemate': 'by_stalemate',
     };
     final detailKey = details[status];
-    final label = detailKey == null
-        ? result
-        : '$result · ${l10n.translate(detailKey)}';
+    final label =
+        detailKey == null ? result : '$result · ${l10n.translate(detailKey)}';
 
     return Container(
       width: double.infinity,

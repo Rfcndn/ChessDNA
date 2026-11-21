@@ -35,7 +35,9 @@ class LichessService {
       timeout: Duration(seconds: 30 + count ~/ 5),
     );
     final body = response.body;
-    return Isolate.run(() => parseNdjson(body));
+    // With several perf types the export can return more than `max`.
+    final games = await Isolate.run(() => parseNdjson(body));
+    return games.length > count ? games.sublist(0, count) : games;
   }
 
   Future<Map<String, dynamic>?> fetchUserProfile(String username) async {

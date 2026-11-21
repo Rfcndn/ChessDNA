@@ -87,7 +87,20 @@ class _DashboardPageState extends State<DashboardPage> {
         context: context,
         builder: (_) => ConnectDialog(
           platform: platform,
-          onConnect: (username) => _repo.connect(platform, username),
+          onConnect: (username, onValidated) async {
+            bool validated = false;
+            try {
+              await _repo.connect(platform, username, onValidated: () {
+                validated = true;
+                onValidated();
+              });
+            } on AppException catch (e) {
+              // Before validation the dialog shows the error itself; after
+              // it the dialog is gone, so report it here.
+              if (!validated) rethrow;
+              if (mounted) _showError(e);
+            }
+          },
         ),
       );
 
@@ -441,7 +454,8 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         AppCard(
           child: total == 0
-              ? Padding(
+              ? Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                   child: Text(_l10n.translate('no_recent_games'),
                       style: text.bodyMedium
@@ -512,7 +526,12 @@ class _DashboardPageState extends State<DashboardPage> {
     final Map puzzle = _dailyPuzzle!['puzzle'];
     final Map game = _dailyPuzzle!['game'];
     final rating = puzzle['rating'];
-    final themes = (puzzle['themes'] as List? ?? const []).take(2).map((t) {
+    // Theme names are English identifiers, so other languages skip them.
+    final showThemes = Localizations.localeOf(context).languageCode == 'en';
+    final themes =
+        (showThemes ? puzzle['themes'] as List? ?? const [] : const [])
+            .take(2)
+            .map((t) {
       final s = t.toString().replaceAllMapped(
           RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]!.toLowerCase()}');
       return s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
