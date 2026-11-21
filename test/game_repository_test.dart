@@ -195,4 +195,25 @@ void main() {
 
     expect(normalizeArchive(archive, 1700000000000), isEmpty);
   });
+
+  test('Chess.com abandoned games are not counted as flag falls', () {
+    Map<String, dynamic> game(String loserResult) => {
+          'url': 'u-$loserResult',
+          'pgn': '1. e4 e5 1-0',
+          'end_time': 1700000000,
+          'rules': 'chess',
+          'white': {'username': 'me', 'result': 'win'},
+          'black': {'username': 'them', 'result': loserResult},
+        };
+    String status(String loserResult) => normalizeArchive(
+            jsonEncode({
+              'games': [game(loserResult)]
+            }),
+            null)
+        .single['status'];
+
+    expect(status('timeout'), 'outoftime');
+    expect(status('abandoned'), 'timeout');
+    expect(status('resigned'), 'resign');
+  });
 }

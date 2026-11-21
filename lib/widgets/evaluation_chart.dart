@@ -58,10 +58,8 @@ class EvaluationChart extends StatelessWidget {
 
       // Clamp for visual sanity
       val = val.clamp(-6.0, 6.0);
-      spots.add(FlSpot(idx.toDouble() + 1,
-          val)); // +1 to make 1-based x-axis usually nicer? Or 0-based.
-      // Let's use 0-based move index. x=0 is first move.
-      // Actually standard: x axis is ply (half-move).
+      // x is the move index: the evaluation after that move was played.
+      spots.add(FlSpot(idx.toDouble(), val));
     }
 
     // Override spots usage to be strictly linear based on 0..totalMoves
@@ -128,7 +126,7 @@ class EvaluationChart extends StatelessWidget {
                     touchResponse.lineBarSpots != null &&
                     touchResponse.lineBarSpots!.isNotEmpty) {
                   final spot = touchResponse.lineBarSpots!.first;
-                  onMoveSelected(spot.x.toInt() - 1); // Reverse offset if any
+                  onMoveSelected(spot.x.toInt());
                 }
               },
               handleBuiltInTouches: true,
@@ -161,9 +159,7 @@ class EvaluationChart extends StatelessWidget {
                   })),
           lineBarsData: [
             LineChartBarData(
-                spots: spots
-                    .map((s) => FlSpot(s.x - 1, s.y))
-                    .toList(), // Re-adjust x to be 0-based
+                spots: spots,
                 isCurved: true,
                 curveSmoothness: 0.2, // Slight curve
                 gradient: LinearGradient(

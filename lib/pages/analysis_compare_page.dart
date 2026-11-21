@@ -53,6 +53,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
 
   Future<void> _analyzePlayer(String username, {int count = 50}) async {
     final l10n = AppLocalizations.of(context)!;
+    if (_loadingStatus != null) return; // one analysis at a time
     if (_players.length >= 5) {
       _showError(l10n.translate('max_players_error'));
       return;
@@ -114,7 +115,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       _showError(AppLocalizations.of(context)!.translate('max_players_error'));
       return;
     }
-    if (_players.any((p) => p.username == data.username)) return;
+    if (_players.any(
+        (p) => p.username.toLowerCase() == data.username.toLowerCase())) {
+      return;
+    }
 
     setState(() {
       // Re-assign color to match current slot
@@ -239,7 +243,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.add, color: Color(0xFF00E5FF)),
-                    onPressed: _showAddPlayerDialog,
+                    onPressed:
+                        _loadingStatus == null ? _showAddPlayerDialog : null,
                     tooltip:
                         AppLocalizations.of(context)!.translate('add_player'),
                   ),

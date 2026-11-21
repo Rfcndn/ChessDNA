@@ -79,7 +79,8 @@ List<(String, String, String)> _computeFens((String, List<String>) args) {
   return result;
 }
 
-class _GameReplayPageState extends State<GameReplayPage> {
+class _GameReplayPageState extends State<GameReplayPage>
+    with WidgetsBindingObserver {
   static const int _analysisDepth = 15;
 
   late chess_lib.Chess _chess;
@@ -118,6 +119,10 @@ class _GameReplayPageState extends State<GameReplayPage> {
   bool _isPuzzleSolved = false;
   late bool _isPuzzleMode;
 
+  /// True while the puzzle plays the opponent's reply or takes back a wrong
+  /// move; input is ignored so the solution index cannot get out of step.
+  bool _puzzleBusy = false;
+
   final Map<int, Color> _moveColors = {};
 
   // Interaction State
@@ -127,9 +132,31 @@ class _GameReplayPageState extends State<GameReplayPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initGame();
     _initStockfish();
     _loadLocalAnalysis();
+  }
+
+  /// The engine must not keep searching while the app is in the background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _analyzeCurrentPosition();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _pauseEngine();
+    }
+  }
+
+  /// Stops the running search and forgets the queue; finished positions stay
+  /// cached.
+  void _pauseEngine() {
+    _debounceTimer?.cancel();
+    _analysisQueue.clear();
+    _stockfishService.stop();
+    _runningIndex = null;
+    _runningInfo = null;
   }
 
   Future<void> _loadLocalAnalysis() async {
@@ -159,6 +186,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _debounceTimer?.cancel();
     _saveTimer?.cancel();
     _analysisQueue.clear();
@@ -483,24 +511,12 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   void _prevMove() {
     if (_currentMoveIndex >= 0) {
+      final targetFen = _fenAt(_currentMoveIndex - 1);
+      if (targetFen == null) return; // positions still being computed
       setState(() {
         _selectedSquare = null;
         _legalMoves = [];
         _currentMoveIndex--;
-        String targetFen;
-        if (_currentMoveIndex == -1) {
-          // Start
-          // How to get start FEN?
-          // We need caching startFen logic.
-          if (widget.gameData['startFen'] != null) {
-            targetFen = widget.gameData['startFen'];
-          } else {
-            targetFen = chess_lib.Chess().fen; // Default start
-          }
-        } else {
-          targetFen = _fens[_currentMoveIndex];
-        }
-
         _chess.load(targetFen);
         _initializeAnimatedPieces();
       });
@@ -510,7 +526,9 @@ class _GameReplayPageState extends State<GameReplayPage> {
 
   // Interaction Logic
   void _onSquareTap(int index) {
-    if (_isLiveAnalysis || (!_isPuzzleMode && !_fensReady)) return;
+    if (_isLiveAnalysis || _puzzleBusy || (!_isPuzzleMode && !_fensReady)) {
+      return;
+    }
 
     final piece = _chess.get(_indexToAlgebraic(index));
     // If it's not my turn, I can't move (unless local pass-and-play, assumed yes for puzzle)
@@ -541,13 +559,14 @@ class _GameReplayPageState extends State<GameReplayPage> {
     }
   }
 
-  void _makeUserMove(int from, int to) {
+  /// Returns false when the move was not legal.
+  Future<bool> _makeUserMove(int from, int to, {String? promotion}) async {
     final fromAlg = _indexToAlgebraic(from);
     final toAlg = _indexToAlgebraic(to);
 
     // Try move
     // Note: promotion defaults to queen for simple tap
-    final moveMap = {'from': fromAlg, 'to': toAlg, 'promotion': 'q'};
+    final moveMap = {'from': fromAlg, 'to': toAlg, 'promotion': promotion ?? 'q'};
 
     // We need to find if this move is legal first? generate_moves check?
     // _chess.move checks legality.
@@ -585,12 +604,18 @@ class _GameReplayPageState extends State<GameReplayPage> {
           userMoveUci += lastMove.promotion!.name.toLowerCase(); // 'q'
         }
 
-        _checkPuzzleMove(userMoveUci);
+        _puzzleBusy = true;
+        try {
+          await _checkPuzzleMove(userMoveUci);
+        } finally {
+          _puzzleBusy = false;
+        }
       }
     }
+    return res;
   }
 
-  void _checkPuzzleMove(String userMoveUci) async {
+  Future<void> _checkPuzzleMove(String userMoveUci) async {
     if (_puzzleSolution.isEmpty) return;
 
     // Expected Move
@@ -617,7 +642,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
         final opponentMove = _puzzleSolution[_currentPuzzleIndex];
 
         // Delay slightly for realism
-        await Future.delayed(const Duration(milliseconds: 2000));
+        await Future.delayed(const Duration(milliseconds: 700));
 
         if (!mounted) return;
 
@@ -661,7 +686,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
   }
 
   void _showNextMoveHint() {
-    if (!_isPuzzleMode || _isPuzzleSolved) return;
+    if (!_isPuzzleMode || _isPuzzleSolved || _puzzleBusy) return;
     if (_currentPuzzleIndex < _puzzleSolution.length) {
       final moveStr = _puzzleSolution[_currentPuzzleIndex];
       // User's turn to move. Play it for them?
@@ -671,38 +696,26 @@ class _GameReplayPageState extends State<GameReplayPage> {
       final from = moveStr.substring(0, 2);
       final to = moveStr.substring(2, 4);
 
-      _makeUserMove(_algebraicToIndex(from), _algebraicToIndex(to));
+      _makeUserMove(_algebraicToIndex(from), _algebraicToIndex(to),
+          promotion: moveStr.length > 4 ? moveStr[4] : null);
     }
   }
 
-  void _showFullSolution() async {
-    if (!_isPuzzleMode || _isPuzzleSolved) return;
+  /// Plays the rest of the solution; each user move waits for the opponent's
+  /// reply before the next one.
+  Future<void> _showFullSolution() async {
+    if (!_isPuzzleMode || _isPuzzleSolved || _puzzleBusy) return;
 
-    while (_currentPuzzleIndex < _puzzleSolution.length && mounted) {
+    while (mounted &&
+        !_isPuzzleSolved &&
+        _currentPuzzleIndex < _puzzleSolution.length) {
       final moveStr = _puzzleSolution[_currentPuzzleIndex];
-
-      final from = moveStr.substring(0, 2);
-      final to = moveStr.substring(2, 4);
-
-      // We use _makeUserMove to trigger the full loop (checkPuzzleMove -> opponent response)?
-      // No, _makeUserMove is for USER turns.
-      // Puzzle solution alternates User, Opponent, User, Opponent.
-      // _puzzleSolution list contains ALL moves in sequence?
-      // Yes, Lichess solutions are full sequences starting from the first move users should make.
-
-      // If it is user turn (even index in solution typically if starting from 0? No relative to current state)
-      // Actually `checkPuzzleMove` handles the flow.
-      // We just need to play the User move. The Opponent move is auto-played by `checkPuzzleMove`.
-
-      // So we just play the user move!
-      // But we need to wait for the opponent move to finish before playing next user move.
-
-      _makeUserMove(_algebraicToIndex(from), _algebraicToIndex(to));
-
-      // Loop wait?
-      // _makeUserMove -> _checkPuzzleMove -> (if not solved) plays Opponent Move with 2000ms delay.
-      // So we need to wait enough time for that to happen + another 2s delay.
-      await Future.delayed(const Duration(milliseconds: 4000));
+      final played = await _makeUserMove(
+          _algebraicToIndex(moveStr.substring(0, 2)),
+          _algebraicToIndex(moveStr.substring(2, 4)),
+          promotion: moveStr.length > 4 ? moveStr[4] : null);
+      if (!played) break;
+      await Future.delayed(const Duration(milliseconds: 500));
     }
   }
 
@@ -841,11 +854,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
     if (_isLiveAnalysis) {
       _analyzeCurrentPosition();
     } else {
-      _debounceTimer?.cancel();
-      _analysisQueue.clear();
-      _stockfishService.stop();
-      _runningIndex = null;
-      _runningInfo = null;
+      _pauseEngine();
       _live.value = null;
     }
   }
@@ -1062,7 +1071,7 @@ class _GameReplayPageState extends State<GameReplayPage> {
                           setState(() {
                             _selectedSquare = null;
                             _legalMoves = [];
-                            // Clamp index
+                            if (_movesSan.isEmpty) return;
                             int target = index.clamp(0, _movesSan.length - 1);
                             _currentMoveIndex = target;
 

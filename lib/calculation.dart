@@ -71,6 +71,12 @@ class ChessCalculation {
   Map<String, dynamic>? _extractCrucialMetrics(
       Map<String, dynamic> game, String targetUser) {
     try {
+      // The piece statistics replay the moves on a standard board.
+      final variant = game['variant'];
+      if (game['initialFen'] != null ||
+          (variant != null && variant != 'standard')) {
+        return null;
+      }
       final white = game['players']?['white']?['user'];
       final whiteName = (white?['name'] ?? white?['id'] ?? '').toString();
       final isWhite = whiteName.toLowerCase() == targetUser.toLowerCase();

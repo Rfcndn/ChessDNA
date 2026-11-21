@@ -51,7 +51,8 @@ class StockfishService {
       return _readyCompleter!.future;
     }
 
-    _readyCompleter = Completer<void>();
+    final completer = Completer<void>();
+    _readyCompleter = completer;
     _stockfish ??= Stockfish();
     _subscription ??= _stockfish!.stdout.listen(_parseOutput);
 
@@ -67,9 +68,13 @@ class StockfishService {
     _send('isready');
 
     try {
-      await _readyCompleter!.future.timeout(const Duration(seconds: 20));
+      await completer.future.timeout(const Duration(seconds: 20));
     } catch (e) {
       if (kDebugMode) debugPrint('[Stockfish] init failed: $e');
+      // Forget the attempt so the next init() retries instead of waiting on
+      // a completer that will never finish, and release anyone waiting now.
+      if (identical(_readyCompleter, completer)) _readyCompleter = null;
+      if (!completer.isCompleted) completer.complete();
     }
   }
 

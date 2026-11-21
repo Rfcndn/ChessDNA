@@ -174,7 +174,9 @@ class AppLocalizations {
       'no_games_category': 'No games in this category',
       'no_games_lichess': 'No games found on Lichess.',
       'no_games_chesscom': 'No games found on Chess.com (or no archive).',
-      'login_title_suffix': 'Login',
+      'connect_title': 'Connect {platform} account',
+      'connect_hint':
+          'No password needed. ChessDNA only reads your public games.',
       // Shapes / Pieces
       'pawn': 'Pawn',
       'knight': 'Knight',
@@ -400,7 +402,9 @@ class AppLocalizations {
       'no_games_category': 'Bu kategoride oyun yok',
       'no_games_lichess': "Lichess'te oyun bulunamadı.",
       'no_games_chesscom': "Chess.com'da oyun bulunamadı (veya arşiv yok).",
-      'login_title_suffix': 'Giriş',
+      'connect_title': '{platform} hesabını bağla',
+      'connect_hint':
+          'Şifre gerekmez. ChessDNA yalnızca herkese açık oyunlarını okur.',
       // Shapes / Pieces
       'pawn': 'Piyon',
       'knight': 'At',

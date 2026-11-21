@@ -105,14 +105,6 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
     }
   }
 
-  Future<void> _connect(GamePlatform platform, String username) async {
-    try {
-      await _repo.connect(platform, username);
-    } on AppException catch (e) {
-      if (mounted) _showError(e);
-    }
-  }
-
   Future<void> _disconnect(GamePlatform platform) async {
     await _repo.disconnect(platform);
     if (!mounted) return;
@@ -122,11 +114,13 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
   }
 
   Future<void> _showLoginDialog(GamePlatform platform) async {
-    final username = await showDialog<String>(
+    await showDialog<void>(
       context: context,
-      builder: (_) => _LoginDialog(platform: platform),
+      builder: (_) => _LoginDialog(
+        platform: platform,
+        onConnect: (username) => _repo.connect(platform, username),
+      ),
     );
-    if (username != null && username.isNotEmpty) _connect(platform, username);
   }
 
   void _showError(AppException e) {
@@ -639,10 +633,12 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
   }
 }
 
-/// Username prompt; owns its controller so it is disposed with the dialog.
+/// Username prompt. Connects from inside the dialog so a wrong username can
+/// be corrected without typing it again.
 class _LoginDialog extends StatefulWidget {
   final GamePlatform platform;
-  const _LoginDialog({required this.platform});
+  final Future<void> Function(String username) onConnect;
+  const _LoginDialog({required this.platform, required this.onConnect});
 
   @override
   State<_LoginDialog> createState() => _LoginDialogState();
@@ -650,6 +646,8 @@ class _LoginDialog extends StatefulWidget {
 
 class _LoginDialogState extends State<_LoginDialog> {
   final TextEditingController _controller = TextEditingController();
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -657,7 +655,25 @@ class _LoginDialogState extends State<_LoginDialog> {
     super.dispose();
   }
 
-  void _submit() => Navigator.pop(context, _controller.text.trim());
+  Future<void> _submit() async {
+    final username = _controller.text.trim();
+    if (username.isEmpty || _busy) return;
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onConnect(username);
+      if (mounted) Navigator.pop(context);
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = l10n.translate(e.l10nKey);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -665,28 +681,48 @@ class _LoginDialogState extends State<_LoginDialog> {
     return AlertDialog(
       backgroundColor: const Color(0xFF1E1E1E),
       title: Text(
-          '${widget.platform.label} ${l10n.translate('login_title_suffix')}',
+          l10n
+              .translate('connect_title')
+              .replaceAll('{platform}', widget.platform.label),
           style: const TextStyle(color: Colors.white)),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        autocorrect: false,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _submit(),
-        style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(
-          hintText: l10n.translate('username_hint'),
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.translate('connect_hint'),
+              style: const TextStyle(color: Colors.grey, fontSize: 13)),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            autocorrect: false,
+            enabled: !_busy,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+              hintText: l10n.translate('username_hint'),
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: _busy ? null : () => Navigator.pop(context),
             child: Text(l10n.translate('cancel'))),
         ElevatedButton(
-          onPressed: _submit,
+          onPressed: _busy ? null : _submit,
           style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-          child: Text(l10n.translate('connect'),
-              style: const TextStyle(color: Colors.black)),
+          child: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.black))
+              : Text(l10n.translate('connect'),
+                  style: const TextStyle(color: Colors.black)),
         )
       ],
     );

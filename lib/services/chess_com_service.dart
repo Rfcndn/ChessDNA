@@ -110,8 +110,9 @@ String _status(dynamic whiteResult, dynamic blackResult) {
     case 'resigned':
       return 'resign';
     case 'timeout':
-    case 'abandoned':
       return 'outoftime';
+    case 'abandoned':
+      return 'timeout';
     case 'stalemate':
       return 'stalemate';
     case 'agreed':
