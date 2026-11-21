@@ -202,4 +202,29 @@ void main() {
         result.sampleCounts.values.fold<int>(0, (a, b) => a + b);
     expect(evaluatedMoves, greaterThan(20));
   });
+
+  test('the heatmap is drawn from the own side for both colours', () {
+    Map<String, dynamic> played(bool isWhite) => {
+          'isWhite': isWhite,
+          'didWin': false,
+          'moves': 'e4 e5 Nf3 Nc6',
+          'accuracies': const <double?>[],
+        };
+    List<int> kingMap(bool isWhite) =>
+        ChessValueCalculator.analyzeGame(played(isWhite))
+            .stats
+            .pieceStats['k']!
+            .heatmap;
+
+    // Index 0..7 is the player's own back rank, left to right as they see
+    // it: the white king starts on the fifth square (e1), the black king on
+    // the fourth (e8 seen from black's side).
+    final white = kingMap(true);
+    final black = kingMap(false);
+    expect(white[4], greaterThan(0));
+    expect(black[3], greaterThan(0));
+    // Neither map has the king on the far side of the board.
+    expect(white.sublist(56).every((n) => n == 0), isTrue);
+    expect(black.sublist(56).every((n) => n == 0), isTrue);
+  });
 }
