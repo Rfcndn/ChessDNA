@@ -56,9 +56,6 @@ class FakeLichess extends LichessService {
     if (missing) throw const AppException(AppErrorCode.notFound);
     return {'username': username, ...profile};
   }
-
-  @override
-  Future<Map<String, dynamic>?> fetchDailyPuzzle() async => null;
 }
 
 class FakeChessCom extends ChessComService {

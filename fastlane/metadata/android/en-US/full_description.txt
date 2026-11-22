@@ -6,7 +6,7 @@ ChessDNA reads your Lichess and Chess.com games and reveals your playstyle.
 12 parameters such as sharpness, prophylaxis, knight outposts and rook activity classify you as an Aggressive Tactician, Positional Strategist, Defensive Master, Endgame Virtuoso or Universal Player, and show the grandmasters whose habits are closest to yours.
 
 ♞ PIECE DNA
-Engine evaluations show how well you handle each piece. Fun stats like Gladiator, Victim and Marathoner, plus a personal coach tip.
+Engine evaluations show which pieces you play best and worst. Fun stats like Gladiator, Victim and Marathoner.
 
 ♜ ALL YOUR GAMES IN ONE PLACE
 Lichess and Chess.com games, ratings and weekly activity together. Replay your games with the built-in Stockfish engine.

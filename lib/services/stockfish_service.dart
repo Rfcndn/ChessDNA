@@ -155,14 +155,18 @@ class StockfishService {
       return;
     }
 
-    if (_pendingStops > 0 || !line.startsWith('info') || !line.contains(' score ')) {
+    if (_pendingStops > 0 ||
+        !line.startsWith('info') ||
+        !line.contains(' score ')) {
       return;
     }
 
     final parts = line.split(' ');
     int? valueAfter(String key) {
       final i = parts.indexOf(key);
-      return i != -1 && i + 1 < parts.length ? int.tryParse(parts[i + 1]) : null;
+      return i != -1 && i + 1 < parts.length
+          ? int.tryParse(parts[i + 1])
+          : null;
     }
 
     // "score cp 23" or "score mate -3"; ignore lowerbound/upperbound lines.
@@ -180,7 +184,8 @@ class StockfishService {
         depth: valueAfter('depth') ?? 0,
         cp: kind == 'cp' ? value : null,
         mate: kind == 'mate' ? value : null,
-        bestMove: pvIdx != -1 && pvIdx + 1 < parts.length ? parts[pvIdx + 1] : null,
+        bestMove:
+            pvIdx != -1 && pvIdx + 1 < parts.length ? parts[pvIdx + 1] : null,
       ),
     );
   }

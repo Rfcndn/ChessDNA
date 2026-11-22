@@ -6,7 +6,6 @@ import '../theme/app_colors.dart';
 import '../models/player_data.dart';
 import '../models/analysis_stats.dart';
 import '../l10n/app_localizations.dart';
-import 'coach_card.dart';
 
 /// Which counter a stat card ranks pieces by.
 enum _StatKind {
@@ -112,12 +111,7 @@ class PlayerDetailSheet extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (player.coachInsight != null) ...[
-                CoachCard(insight: player.coachInsight!),
-                const SizedBox(height: 20),
-              ],
-
-              // Fun Stats Grid
+// Fun Stats Grid
               GridView.count(
                 crossAxisCount: 2,
                 shrinkWrap: true,

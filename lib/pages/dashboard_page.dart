@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/game_view.dart';
-import '../request.dart';
 import '../services/api_client.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
@@ -16,12 +15,9 @@ import '../widgets/platform_icon.dart';
 import 'game_replay_page.dart';
 
 /// Home tab: connected accounts with ratings, the latest game, activity of
-/// the last seven days and the daily puzzle.
+/// the last seven days.
 class DashboardPage extends StatefulWidget {
-  /// Source of the daily puzzle; replaced in tests.
-  final LichessService? lichess;
-
-  const DashboardPage({super.key, this.lichess});
+  const DashboardPage({super.key});
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -29,34 +25,13 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   final GameRepository _repo = GameRepository.instance;
-  late final LichessService _lichess = widget.lichess ?? LichessService();
-
-  Map<String, dynamic>? _dailyPuzzle;
 
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
   String get _locale => Localizations.localeOf(context).toString();
 
-  @override
-  void initState() {
-    super.initState();
-    _fetchDailyPuzzle();
-  }
-
-  Future<void> _fetchDailyPuzzle() async {
-    final puzzle = await _lichess.fetchDailyPuzzle();
-    // Only keep a puzzle that has the parts the card and the board need.
-    if (mounted &&
-        puzzle != null &&
-        puzzle['puzzle'] is Map &&
-        puzzle['game'] is Map) {
-      setState(() => _dailyPuzzle = puzzle);
-    }
-  }
-
   // ----------------------------------------------------------------- actions
 
   Future<void> _syncAll() async {
-    if (_dailyPuzzle == null) _fetchDailyPuzzle();
     int added = 0;
     AppException? error;
     await Future.wait(GamePlatform.values
@@ -170,10 +145,6 @@ class _DashboardPageState extends State<DashboardPage> {
               if (hasGames) ...[
                 const SizedBox(height: AppSpacing.xl),
                 _buildActivity(),
-              ],
-              if (_dailyPuzzle != null) ...[
-                const SizedBox(height: AppSpacing.xl),
-                _buildDailyPuzzleCard(),
               ],
             ],
           ),
@@ -526,84 +497,5 @@ class _DashboardPageState extends State<DashboardPage> {
             .replaceAll('{h}', '$hours')
             .replaceAll('{m}', '${mins % 60}')
         : _l10n.translate('duration_m').replaceAll('{m}', '$mins');
-  }
-
-  // ----------------------------------------------------------- daily puzzle
-
-  Widget _buildDailyPuzzleCard() {
-    final text = Theme.of(context).textTheme;
-    final Map puzzle = _dailyPuzzle!['puzzle'];
-    final Map game = _dailyPuzzle!['game'];
-    final rating = puzzle['rating'];
-    // Known themes are translated; unknown ones are dropped rather than
-    // shown as raw identifiers.
-    final themes = (puzzle['themes'] as List? ?? const [])
-        .map((t) {
-          final key = 'theme_$t';
-          final label = _l10n.translate(key);
-          return label == key ? null : label;
-        })
-        .whereType<String>()
-        .take(2)
-        .join(', ');
-    final subtitle = [
-      if (rating != null) '${_l10n.translate('rating')} $rating',
-      if (themes.isNotEmpty) themes,
-    ].join(' · ');
-
-    return AppCard(
-      onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-              builder: (_) => GameReplayPage(
-                    gameData: {
-                      'id': puzzle['id'],
-                      'moves': game['pgn'],
-                      'initialPly': puzzle['initialPly'],
-                      'solution': puzzle['solution'],
-                      'startFen': game['fen'],
-                      'players': {
-                        'white': {
-                          'user': {'name': _l10n.translate('daily_puzzle')}
-                        },
-                        'black': {
-                          'user': const {'name': 'Lichess'},
-                          'rating': rating
-                        }
-                      }
-                    },
-                    currentUsername: _l10n.translate('daily_puzzle'),
-                  ))),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.warning.withValues(alpha: 0.14)),
-            child: const Icon(Icons.extension_rounded,
-                color: AppColors.warning, size: 24),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_l10n.translate('daily_puzzle'), style: text.titleMedium),
-                if (subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall),
-                ],
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, color: AppColors.textSecondary),
-        ],
-      ),
-    );
   }
 }

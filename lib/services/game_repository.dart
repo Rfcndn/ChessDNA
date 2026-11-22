@@ -269,7 +269,12 @@ class GameRepository extends ChangeNotifier {
 
   List<({DateTime day, int games, int seconds})> _computeActivity() {
     // Rough duration per game by speed, for the "time played" tooltip.
-    const seconds = {'bullet': 120, 'blitz': 300, 'rapid': 900, 'classical': 1800};
+    const seconds = {
+      'bullet': 120,
+      'blitz': 300,
+      'rapid': 900,
+      'classical': 1800
+    };
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final start = DateTime(today.year, today.month, today.day - 6);

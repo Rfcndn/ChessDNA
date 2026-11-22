@@ -46,7 +46,7 @@ flutter install --release
 ```
 Kontrol et: Lichess ve Chess.com hesabı ekleme, Stil DNA, Taş DNA, oyun
 incelemede canlı analiz (Stockfish) ve tahtada hamle yaparak varyant deneme,
-günün bulmacası, Hakkında sayfasındaki bağlantılar, internet yokken açılış.
+Hakkında sayfasındaki bağlantılar, internet yokken açılış.
 Stockfish telefon işlemcisinde (arm64) yalnızca gerçek cihazda denenebilir;
 emülatör testleri bunu kapsamıyor.
 

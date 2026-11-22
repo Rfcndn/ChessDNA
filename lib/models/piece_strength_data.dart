@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 /// Grafiğe beslenecek veriyi tutar ve normalize eder.
 class PieceStrengthData {
   final Map<String, double> rawPlayerValues; // Normalized values (39 sum)
@@ -74,53 +72,33 @@ class PieceStrengthData {
     return PieceStrengthData(raw, abs, samples);
   }
 
-  /// Standart değerler için normalize edilmiş liste (Hepsi 100 döner)
-  List<double> get normalizedStandardValues {
-    return List.filled(axisOrder.length, 100.0);
+  /// How much better or worse [piece] is played, in percent: against the
+  /// player's own average, or with [absolute] against a typical club player.
+  double deviation(String piece, {bool absolute = false}) {
+    final values = absolute ? absolutePlayerValues : rawPlayerValues;
+    final base = standardValues[piece]!;
+    return ((values[piece] ?? base) / base - 1) * 100;
   }
 
-  /// Oyuncu değerleri için normalize edilmiş liste (Hassasiyet Artırılmış)
-  /// Farkları abartarak grafikte daha net görünmesini sağlar.
-  List<double> get normalizedPlayerValues {
-    return axisOrder.map((pieceKey) {
-      final playerVal = rawPlayerValues[pieceKey] ?? standardValues[pieceKey]!;
-      final stdVal = standardValues[pieceKey]!;
+  /// The radar's scale: the reference (0% deviation) sits on the middle
+  /// ring, and [chartSpan] percent above or below it reaches the edge or the
+  /// centre. Differences between pieces are a few percent, so plotting the
+  /// values themselves would draw every player as the same regular pentagon.
+  static const double chartReference = 50;
 
-      // 1. Gerçek sapmayı bul (Örn: 3.15 / 3.0 = 1.05 -> %5 artış)
-      double ratio = playerVal / stdVal;
-      double diff = ratio - 1.0;
+  static double chartSpan({required bool absolute}) => absolute ? 20 : 6;
 
-      // 2. Farkı abart: %1'lik fark grafikte %4 gibi gözüksün.
-      double amplifiedDiff = diff * 4.0;
+  /// Radar values (0-100) in [axisOrder].
+  List<double> chartValues({required bool absolute}) => [
+        for (final piece in axisOrder)
+          chartValueOf(deviation(piece, absolute: absolute), absolute: absolute)
+      ];
 
-      // 3. Yeni değeri oluştur (Baz 100), negatife düşmesin.
-      return math.max(10.0, 100.0 + (amplifiedDiff * 100.0));
-    }).toList();
-  }
+  static double chartValueOf(double deviation, {required bool absolute}) =>
+      (chartReference + deviation / chartSpan(absolute: absolute) * 45)
+          .clamp(4.0, 100.0);
 
-  /// Absolute values prepared for radar chart (Base 100).
-  /// Unlike normalizedPlayerValues, this has no amplification and no sum limit.
-  /// It shows the raw strength ratio.
-  List<double> get absoluteChartValues {
-    return axisOrder.map((pieceKey) {
-      final playerVal =
-          absolutePlayerValues[pieceKey] ?? standardValues[pieceKey]!;
-      final stdVal = standardValues[pieceKey]!;
-
-      // Calculate ratio (e.g., 1.05 / 1.0 = 1.05)
-      double ratio = playerVal / stdVal;
-
-      // Convert to Base 100 (e.g., 105.0)
-      return ratio * 100.0;
-    }).toList();
-  }
-
-  /// Grafiğin maksimum sınırını belirlemek için.
-  /// Eğer oyuncu %150'ye çıktıysa grafik 150'ye kadar büyümeli.
-  double get maxChartValue {
-    final maxVal = normalizedPlayerValues
-        .reduce((curr, next) => curr > next ? curr : next);
-    // En az 120 olsun, daha yüksekse onu al ve biraz pay bırak (+10)
-    return (maxVal > 120.0 ? maxVal + 10.0 : 120.0);
-  }
+  /// Inverse of [chartValueOf], for showing a touched point.
+  static double deviationOfChartValue(double value, {required bool absolute}) =>
+      (value - chartReference) / 45 * chartSpan(absolute: absolute);
 }

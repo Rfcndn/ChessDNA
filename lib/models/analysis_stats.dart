@@ -235,32 +235,6 @@ class AnalysisStats {
   }
 }
 
-class CoachInsight {
-  final String pieceType;
-
-  /// Localization key of the advice text (resolved in the UI).
-  final String messageKey;
-  final String puzzleTheme;
-
-  CoachInsight({
-    required this.pieceType,
-    required this.messageKey,
-    required this.puzzleTheme,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'pieceType': pieceType,
-        'messageKey': messageKey,
-        'puzzleTheme': puzzleTheme,
-      };
-
-  factory CoachInsight.fromJson(Map<String, dynamic> json) => CoachInsight(
-        pieceType: json['pieceType'],
-        messageKey: json['messageKey'],
-        puzzleTheme: json['puzzleTheme'],
-      );
-}
-
 class CalculationResult {
   /// Values relative to the player's own average (radar "relative" mode).
   final Map<String, double> strengthValues;
@@ -268,7 +242,6 @@ class CalculationResult {
   /// Values against a fixed reference accuracy (radar "absolute" mode).
   final Map<String, double> absoluteValues;
   final AnalysisStats stats;
-  final CoachInsight? coachInsight;
 
   /// Evaluated moves per piece type; pieces below the minimum keep their
   /// standard value.
@@ -281,8 +254,7 @@ class CalculationResult {
   final int partialGames;
 
   CalculationResult(this.strengthValues, this.absoluteValues, this.stats,
-      {this.coachInsight,
-      this.sampleCounts = const {},
+      {this.sampleCounts = const {},
       this.overallAccuracy,
       this.partialGames = 0});
 }

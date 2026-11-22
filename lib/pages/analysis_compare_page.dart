@@ -85,6 +85,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
 
     final recent = _savedPlayers.where((p) =>
         p.username.toLowerCase() == key &&
+        p.version == PlayerData.currentVersion &&
         DateTime.now().difference(p.timestamp) < const Duration(days: 7));
     if (recent.isNotEmpty) {
       _addFromSaved(recent.first);
@@ -153,7 +154,6 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         strengthData: PieceStrengthData(
             result.strengthValues, result.absoluteValues, result.sampleCounts),
         stats: result.stats,
-        coachInsight: result.coachInsight,
         color: _getAvailableColor(),
         gameCount: processedGames.length,
         displayName: username,
@@ -201,10 +201,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
           username: data.username,
           strengthData: data.strengthData,
           stats: data.stats,
-          coachInsight: data.coachInsight,
           color: newColor,
           gameCount: data.gameCount,
           displayName: data.displayName,
+          version: data.version,
           timestamp: data.timestamp);
 
       _players.add(newPlayer);

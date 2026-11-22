@@ -58,8 +58,8 @@ class _ConnectDialogState extends State<ConnectDialog> {
       });
       // Ready to be corrected: keyboard back up, old text selected.
       _focus.requestFocus();
-      _controller.selection = TextSelection(
-          baseOffset: 0, extentOffset: _controller.text.length);
+      _controller.selection =
+          TextSelection(baseOffset: 0, extentOffset: _controller.text.length);
     }
   }
 

@@ -20,7 +20,7 @@ dependencies:
   stockfish_chess_engine: ^0.8.2
   flutter_localizations:
     sdk: flutter
-  url_launcher: ^6.3.0 # For opening Lichess puzzles
+  url_launcher: ^6.3.0 # Links on the About page
   path_provider: ^2.1.6
   package_info_plus: ^10.2.2
 

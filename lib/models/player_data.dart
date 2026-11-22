@@ -10,7 +10,12 @@ class PlayerData {
   final int gameCount;
   final String? displayName;
   final AnalysisStats? stats;
-  final CoachInsight? coachInsight;
+
+  /// Version of the analysis that produced this data. Saved results from
+  /// an older version are recomputed instead of reused: version 2 keeps
+  /// four decimals of piece strength and rotates the heatmap for black.
+  static const int currentVersion = 2;
+  final int version;
 
   String get name => displayName ?? "$username ($gameCount)";
 
@@ -22,7 +27,7 @@ class PlayerData {
     this.gameCount = 100,
     this.displayName,
     this.stats,
-    this.coachInsight,
+    this.version = currentVersion,
   }) : timestamp = timestamp ?? DateTime.now();
 
   Map<String, dynamic> toJson() {
@@ -34,7 +39,7 @@ class PlayerData {
       'gameCount': gameCount,
       'displayName': displayName,
       'stats': stats?.toJson(),
-      'coachInsight': coachInsight?.toJson(),
+      'version': version,
     };
   }
 
@@ -46,11 +51,9 @@ class PlayerData {
       timestamp: DateTime.parse(json['timestamp']),
       gameCount: json['gameCount'] ?? 100,
       displayName: json['displayName'],
+      version: json['version'] ?? 1,
       stats:
           json['stats'] != null ? AnalysisStats.fromJson(json['stats']) : null,
-      coachInsight: json['coachInsight'] != null
-          ? CoachInsight.fromJson(json['coachInsight'])
-          : null,
     );
   }
 }

@@ -127,16 +127,6 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   final List<PieceDisplayState> _animatedPieces = [];
 
-  // Puzzle State
-  final List<String> _puzzleSolution = [];
-  int _currentPuzzleIndex = 0;
-  bool _isPuzzleSolved = false;
-  late bool _isPuzzleMode;
-
-  /// True while the puzzle plays the opponent's reply or takes back a wrong
-  /// move; input is ignored so the solution index cannot get out of step.
-  bool _puzzleBusy = false;
-
   final Map<int, Color> _moveColors = {};
 
   // Interaction State
@@ -316,12 +306,8 @@ class _GameReplayPageState extends State<GameReplayPage>
     final String movesStr = widget.gameData['moves'] ?? '';
     _movesSan = sanTokens(movesStr);
 
-    // Lichess "from position" games carry initialFen; a puzzle without a move
-    // list starts from its own position.
-    final standardStart = chess_lib.Chess().fen;
-    _baseFen = widget.gameData['initialFen'] ??
-        (_movesSan.isEmpty ? widget.gameData['startFen'] : null) ??
-        standardStart;
+    // Lichess "from position" games carry initialFen.
+    _baseFen = widget.gameData['initialFen'] ?? chess_lib.Chess().fen;
     _chess = chess_lib.Chess.fromFEN(_baseFen);
 
     compute(_computeFens, (_baseFen, _movesSan)).then((positions) {
@@ -348,30 +334,11 @@ class _GameReplayPageState extends State<GameReplayPage>
       _clocks = widget.gameData['clocks'];
     }
 
-    _isPuzzleMode = widget.gameData['solution'] != null;
-    if (!_isPuzzleMode) {
-      final whiteUserName =
-          widget.gameData['players']?['white']?['user']?['name'];
-      if (whiteUserName != null) {
-        _isWhiteOrientation = whiteUserName.toString().trim().toLowerCase() ==
-            widget.currentUsername.trim().toLowerCase();
-      }
-    }
-
-    // Puzzles fast-forward to the move before the puzzle starts.
-    if (widget.gameData['initialPly'] != null) {
-      final int initialPly = widget.gameData['initialPly'];
-      for (int i = 0; i <= initialPly && i < _movesSan.length; i++) {
-        _chess.move(_movesSan[i]);
-      }
-      _currentMoveIndex = initialPly;
-    }
-
-    if (_isPuzzleMode) {
-      _puzzleSolution
-        ..clear()
-        ..addAll(List<String>.from(widget.gameData['solution']));
-      _isWhiteOrientation = _chess.turn == chess_lib.Color.WHITE;
+    final whiteUserName =
+        widget.gameData['players']?['white']?['user']?['name'];
+    if (whiteUserName != null) {
+      _isWhiteOrientation = whiteUserName.toString().trim().toLowerCase() ==
+          widget.currentUsername.trim().toLowerCase();
     }
 
     _initializeAnimatedPieces();
@@ -609,10 +576,9 @@ class _GameReplayPageState extends State<GameReplayPage>
   void _onSquareTap(int index) {
     // In a replayed game a move on the board starts or continues a side
     // line; the positions of the game must be known first.
-    if (_puzzleBusy || (!_isPuzzleMode && !_fensReady)) return;
+    if (!_fensReady) return;
 
     final piece = _chess.get(_indexToAlgebraic(index));
-    // If it's not my turn, I can't move (unless local pass-and-play, assumed yes for puzzle)
 
     // 1. Move Attempt
     if (_selectedSquare != null && _legalMoves.contains(index)) {
@@ -640,9 +606,9 @@ class _GameReplayPageState extends State<GameReplayPage>
     }
   }
 
-  /// Plays a move on the board: the next puzzle move, or a move of a side
-  /// line in a replayed game. Returns false when the move was not made.
-  Future<bool> _makeUserMove(int from, int to, {String? promotion}) async {
+  /// Plays a move on the board as the next move of a side line. Returns
+  /// false when the move was not made.
+  Future<bool> _makeUserMove(int from, int to) async {
     final fromAlg = _indexToAlgebraic(from);
     final toAlg = _indexToAlgebraic(to);
 
@@ -655,8 +621,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     // Several candidates for one target square means a promotion.
     var move = candidates.first;
     if (candidates.length > 1) {
-      final choice = promotion ??
-          await _askPromotion(_chess.turn == chess_lib.Color.WHITE);
+      final choice = await _askPromotion(_chess.turn == chess_lib.Color.WHITE);
       if (choice == null || !mounted) {
         setState(() {
           _selectedSquare = null;
@@ -672,135 +637,18 @@ class _GameReplayPageState extends State<GameReplayPage>
     final res = _chess.move(move);
 
     if (res) {
-      final userMoveUci = '$fromAlg$toAlg${move.promotion?.name ?? ''}';
-
       setState(() {
-        if (!_isPuzzleMode) {
-          final changedFrom = _variation
-              .add(fen: _chess.fen, san: san, squares: (fromAlg, toAlg));
-          _dropVariationAnalysis(changedFrom);
-        }
+        final changedFrom = _variation
+            .add(fen: _chess.fen, san: san, squares: (fromAlg, toAlg));
+        _dropVariationAnalysis(changedFrom);
         _selectedSquare = null;
         _legalMoves = [];
         _initializeAnimatedPieces(); // Sync UI
       });
 
       _analyzeCurrentPosition();
-
-      if (_isPuzzleMode && !_isPuzzleSolved) {
-        _puzzleBusy = true;
-        try {
-          await _checkPuzzleMove(userMoveUci);
-        } finally {
-          _puzzleBusy = false;
-        }
-      }
     }
     return res;
-  }
-
-  Future<void> _checkPuzzleMove(String userMoveUci) async {
-    if (_puzzleSolution.isEmpty) return;
-
-    // Expected Move
-    final expected = _puzzleSolution[_currentPuzzleIndex];
-
-    if (userMoveUci == expected) {
-      // Correct
-      setState(() {
-        _currentPuzzleIndex++;
-      });
-
-      if (_currentPuzzleIndex >= _puzzleSolution.length) {
-        setState(() {
-          _isPuzzleSolved = true;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(
-                  AppLocalizations.of(context)!.translate('puzzle_solved')),
-              backgroundColor: Colors.green),
-        );
-      } else {
-        // Opponent Move (Auto)
-        final opponentMove = _puzzleSolution[_currentPuzzleIndex];
-
-        // Delay slightly for realism
-        await Future.delayed(const Duration(milliseconds: 700));
-
-        if (!mounted) return;
-
-        // Make opponent move
-        // move() accepts SAN or map. We have UCI string "e2e4".
-        // chess.dart 'move' with string usually expects SAN.
-        // We need to use valid input.
-        // Try map with from/to
-        final from = opponentMove.substring(0, 2);
-        final to = opponentMove.substring(2, 4);
-        String? promo;
-        if (opponentMove.length > 4) promo = opponentMove.substring(4);
-
-        setState(() {
-          _chess.move({'from': from, 'to': to, 'promotion': promo ?? 'q'});
-          _initializeAnimatedPieces();
-          _currentPuzzleIndex++;
-        });
-
-        _analyzeCurrentPosition();
-      }
-    } else {
-      // Incorrect
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content:
-                Text(AppLocalizations.of(context)!.translate('wrong_move')),
-            backgroundColor: AppColors.error,
-            duration: const Duration(milliseconds: 800)),
-      );
-
-      // Undo after short delay
-      await Future.delayed(const Duration(milliseconds: 600));
-      if (mounted) {
-        setState(() {
-          _chess.undo();
-          _initializeAnimatedPieces();
-        });
-      }
-    }
-  }
-
-  void _showNextMoveHint() {
-    if (!_isPuzzleMode || _isPuzzleSolved || _puzzleBusy) return;
-    if (_currentPuzzleIndex < _puzzleSolution.length) {
-      final moveStr = _puzzleSolution[_currentPuzzleIndex];
-      // User's turn to move. Play it for them?
-      // The prompt says "Sonraki hamleyi göster tuşuna basıldığında doğru hamle oynanacak".
-      // Yes.
-
-      final from = moveStr.substring(0, 2);
-      final to = moveStr.substring(2, 4);
-
-      _makeUserMove(_algebraicToIndex(from), _algebraicToIndex(to),
-          promotion: moveStr.length > 4 ? moveStr[4] : null);
-    }
-  }
-
-  /// Plays the rest of the solution; each user move waits for the opponent's
-  /// reply before the next one.
-  Future<void> _showFullSolution() async {
-    if (!_isPuzzleMode || _isPuzzleSolved || _puzzleBusy) return;
-
-    while (mounted &&
-        !_isPuzzleSolved &&
-        _currentPuzzleIndex < _puzzleSolution.length) {
-      final moveStr = _puzzleSolution[_currentPuzzleIndex];
-      final played = await _makeUserMove(
-          _algebraicToIndex(moveStr.substring(0, 2)),
-          _algebraicToIndex(moveStr.substring(2, 4)),
-          promotion: moveStr.length > 4 ? moveStr[4] : null);
-      if (!played) break;
-      await Future.delayed(const Duration(milliseconds: 500));
-    }
   }
 
   String _indexToAlgebraic(int index) {
@@ -1044,7 +892,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     Color? highlightColor;
 
     // Replay positions are loaded from FEN (no history), so the last move
-    // comes from the precomputed squares; user/puzzle moves from history.
+    // comes from the precomputed squares; a move just played, from history.
     (String, String)? lastMove;
     if (_inVariation) {
       lastMove = _variation.currentSquares;
@@ -1066,32 +914,30 @@ class _GameReplayPageState extends State<GameReplayPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-            l10n.translate(_isPuzzleMode ? 'daily_puzzle' : 'game_review')),
+        title: Text(l10n.translate('game_review')),
         actions: [
-          if (!_isPuzzleMode)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.memory,
-                    size: 18, color: AppColors.textSecondary),
-                const SizedBox(width: 6),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 110),
-                  child: Text(l10n.translate('live_analysis'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: AppColors.textSecondary, fontSize: 13)),
-                ),
-                const SizedBox(width: 4),
-                Switch(
-                  value: _isLiveAnalysis,
-                  onChanged: (val) => _toggleLiveAnalysis(),
-                ),
-                const SizedBox(width: 8),
-              ],
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.memory,
+                  size: 18, color: AppColors.textSecondary),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 110),
+                child: Text(l10n.translate('live_analysis'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 13)),
+              ),
+              const SizedBox(width: 4),
+              Switch(
+                value: _isLiveAnalysis,
+                onChanged: (val) => _toggleLiveAnalysis(),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
         ],
       ),
       // Everything fits on one screen: the board takes the space that the
@@ -1101,22 +947,15 @@ class _GameReplayPageState extends State<GameReplayPage>
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: Column(
             children: [
-              if (!_isPuzzleMode) ...[
-                _buildResultBanner(),
-                const SizedBox(height: AppSpacing.sm),
-                _buildPlayerInfo(topPlayerName, topPlayerRating,
-                    !_isWhiteOrientation, topClock),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-              if (_isPuzzleMode) ...[
-                _buildPuzzleBanner(l10n),
-                const SizedBox(height: AppSpacing.sm),
-              ],
+              _buildResultBanner(),
+              const SizedBox(height: AppSpacing.sm),
+              _buildPlayerInfo(topPlayerName, topPlayerRating,
+                  !_isWhiteOrientation, topClock),
+              const SizedBox(height: AppSpacing.sm),
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
-                  // A puzzle has no evaluation to show.
-                  final barWidth = _isPuzzleMode ? 0.0 : 22.0;
-                  final gap = _isPuzzleMode ? 0.0 : 6.0;
+                  const barWidth = 22.0;
+                  const gap = 6.0;
                   final boardSize = math.max(
                       0.0,
                       math.min(constraints.maxWidth - barWidth - gap,
@@ -1125,24 +964,23 @@ class _GameReplayPageState extends State<GameReplayPage>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (!_isPuzzleMode)
-                          ValueListenableBuilder<_LiveEval?>(
-                            valueListenable: _live,
-                            builder: (context, live, _) {
-                              if (!_isLiveAnalysis) {
-                                final (text, value) =
-                                    _evalDisplay(staticCp, staticMate);
-                                return _buildEvalBar(
-                                    value, text, false, barWidth, boardSize);
-                              }
-                              final loading = live == null && _posKey != -1;
+                        ValueListenableBuilder<_LiveEval?>(
+                          valueListenable: _live,
+                          builder: (context, live, _) {
+                            if (!_isLiveAnalysis) {
                               final (text, value) =
-                                  _evalDisplay(live?.cp, live?.mate);
+                                  _evalDisplay(staticCp, staticMate);
                               return _buildEvalBar(
-                                  value, text, loading, barWidth, boardSize);
-                            },
-                          ),
-                        SizedBox(width: gap),
+                                  value, text, false, barWidth, boardSize);
+                            }
+                            final loading = live == null && _posKey != -1;
+                            final (text, value) =
+                                _evalDisplay(live?.cp, live?.mate);
+                            return _buildEvalBar(
+                                value, text, loading, barWidth, boardSize);
+                          },
+                        ),
+                        const SizedBox(width: gap),
                         SizedBox(
                           width: boardSize,
                           height: boardSize,
@@ -1156,28 +994,25 @@ class _GameReplayPageState extends State<GameReplayPage>
                   );
                 }),
               ),
-              if (!_isPuzzleMode) ...[
-                const SizedBox(height: AppSpacing.sm),
-                _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
-                    _isWhiteOrientation, bottomClock),
-                const SizedBox(height: AppSpacing.sm),
-                SizedBox(
-                  width: double.infinity,
-                  // Without data only a one-line hint is shown, which leaves
-                  // more room for the board on small screens.
-                  height:
-                      _analysis.isEmpty && _cachedAnalysis.isEmpty ? 32 : 64,
-                  child: EvaluationChart(
-                    // Engine results override the server analysis.
-                    analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
-                    totalMoves: _movesSan.length,
-                    currentMoveIndex: _currentMoveIndex,
-                    onMoveSelected: _goTo,
-                  ),
+              const SizedBox(height: AppSpacing.sm),
+              _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
+                  _isWhiteOrientation, bottomClock),
+              const SizedBox(height: AppSpacing.sm),
+              SizedBox(
+                width: double.infinity,
+                // Without data only a one-line hint is shown, which leaves
+                // more room for the board on small screens.
+                height: _analysis.isEmpty && _cachedAnalysis.isEmpty ? 32 : 64,
+                child: EvaluationChart(
+                  // Engine results override the server analysis.
+                  analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
+                  totalMoves: _movesSan.length,
+                  currentMoveIndex: _currentMoveIndex,
+                  onMoveSelected: _goTo,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
-              ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
               const SizedBox(height: AppSpacing.sm),
               _buildControls(l10n),
               const SizedBox(height: AppSpacing.sm),
@@ -1188,46 +1023,10 @@ class _GameReplayPageState extends State<GameReplayPage>
     );
   }
 
-  /// Tells the solver which side they play, then that the puzzle is solved.
-  Widget _buildPuzzleBanner(AppLocalizations l10n) {
-    final color = _isPuzzleSolved ? AppColors.success : AppColors.warning;
-    final label = _isPuzzleSolved
-        ? l10n.translate('puzzle_solved')
-        : l10n.translate(_isWhiteOrientation
-            ? 'puzzle_white_to_move'
-            : 'puzzle_black_to_move');
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-      decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppSpacing.radiusSmall)),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-              _isPuzzleSolved
-                  ? Icons.check_circle_outline
-                  : Icons.extension_outlined,
-              color: color,
-              size: 18),
-          const SizedBox(width: AppSpacing.sm),
-          Flexible(
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    color: color, fontSize: 14, fontWeight: FontWeight.w600)),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// Jumps to the position after move [index] of the game (-1 = start
   /// position), leaving any side line.
   void _goTo(int index) {
-    if (_isPuzzleMode || !_fensReady || _movesSan.isEmpty) return;
+    if (!_fensReady || _movesSan.isEmpty) return;
     final target = index.clamp(-1, _movesSan.length - 1);
     final fen = _fenAt(target);
     if (fen == null || (target == _currentMoveIndex && _variation.isEmpty)) {
@@ -1398,32 +1197,6 @@ class _GameReplayPageState extends State<GameReplayPage>
   }
 
   Widget _buildControls(AppLocalizations l10n) {
-    if (_isPuzzleMode) {
-      return Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: _showNextMoveHint,
-              icon: const Icon(Icons.lightbulb_outline),
-              label: Text(l10n.translate('hint')),
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.textPrimary,
-                  side: const BorderSide(color: AppColors.outline),
-                  minimumSize: const Size(0, 48)),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: FilledButton.icon(
-              onPressed: _showFullSolution,
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: Text(l10n.translate('solution')),
-            ),
-          ),
-        ],
-      );
-    }
-
     // With a side line on the board the arrows walk through it.
     final hasLine = !_variation.isEmpty;
     final atStart = !_inVariation && _currentMoveIndex < 0;

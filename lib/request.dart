@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart';
-
 import 'services/api_client.dart';
 
 class LichessService {
@@ -49,17 +47,6 @@ class LichessService {
       throw const AppException(AppErrorCode.notFound);
     }
     return profile;
-  }
-
-  Future<Map<String, dynamic>?> fetchDailyPuzzle() async {
-    try {
-      final response =
-          await ApiClient.get(Uri.https(_baseUrl, '/api/puzzle/daily'));
-      return jsonDecode(response.body);
-    } catch (e) {
-      if (kDebugMode) debugPrint('Puzzle error: $e');
-      return null;
-    }
   }
 }
 

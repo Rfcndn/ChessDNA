@@ -49,23 +49,36 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
             ],
           ),
         ),
-        const SizedBox(height: 10),
-
-        // --- LEJANT (Legend) ---
-        Wrap(
-          spacing: 15,
-          alignment: WrapAlignment.center,
-          children: [
-            // Oyuncular
-            ...widget.players.map((p) => _buildLegendItem(p.name, p.color)),
-          ],
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+              AppLocalizations.of(context)!.translate(widget.showAbsolute
+                  ? 'radar_absolute_hint'
+                  : 'radar_relative_hint'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
         ),
+        const SizedBox(height: 8),
+
+        // The legend only matters when players are compared; a single
+        // player is named on the card below the chart.
+        if (widget.players.length > 1)
+          Wrap(
+            spacing: 15,
+            alignment: WrapAlignment.center,
+            children: [
+              ...widget.players.map((p) => _buildLegendItem(p.name, p.color)),
+            ],
+          ),
         if (PieceStrengthData.axisOrder.any(_anyLowSample))
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
                 '* ${AppLocalizations.of(context)!.translate('low_sample')}',
-                style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                style:
+                    const TextStyle(color: AppColors.textMuted, fontSize: 11)),
           ),
         const SizedBox(height: 10),
 
@@ -90,15 +103,11 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                               response!.touchedSpot!.touchedDataSetIndex >= 2) {
                             setState(() {
                               _touchedPoint = response.touchedSpot!.offset;
-                              _touchedValue =
-                                  NumberFormat.decimalPercentPattern(
-                                          locale:
-                                              Localizations.localeOf(context)
-                                                  .toString(),
-                                          decimalDigits: 1)
-                                      .format(response.touchedSpot!
-                                              .touchedRadarEntry.value /
-                                          100);
+                              _touchedValue = _signedPercent(
+                                  PieceStrengthData.deviationOfChartValue(
+                                      response
+                                          .touchedSpot!.touchedRadarEntry.value,
+                                      absolute: widget.showAbsolute));
                             });
                           }
                           // 2. If valid tap on EMPTY space, clear
@@ -120,9 +129,10 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                           const BorderSide(color: _gridColor, width: 1.5),
                       titlePositionPercentageOffset: 0.2,
                       titleTextStyle: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14),
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          height: 1.25),
                       getTitle: _getTitle,
                       radarShape: RadarShape.polygon,
                       radarBackgroundColor: Colors.transparent,
@@ -132,9 +142,8 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                           const BorderSide(color: _gridColor, width: 1),
                       dataSets: [
                         // 0. Invisible anchors: fl_chart scales between the
-                        // smallest and largest value, which turns a 3% gap
-                        // into half the radius. Pin the scale to 0..max.
-                        for (final v in [0.0, _scaleMax()])
+                        // smallest and largest value; pin the scale to 0..100.
+                        for (final v in const [0.0, 100.0])
                           RadarDataSet(
                             dataEntries: List.filled(
                                 PieceStrengthData.axisOrder.length,
@@ -144,22 +153,22 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                             borderWidth: 0,
                             entryRadius: 0,
                           ),
-                        // 1. Standard
+                        // 1. Reference ring: the player's own average, or
+                        // the typical club player.
                         RadarDataSet(
-                          dataEntries: widget.players.first.strengthData
-                              .normalizedStandardValues
-                              .map((e) => RadarEntry(value: e))
-                              .toList(),
-                          borderColor: _standardColor.withValues(alpha: 0.5),
+                          dataEntries: List.filled(
+                              PieceStrengthData.axisOrder.length,
+                              const RadarEntry(
+                                  value: PieceStrengthData.chartReference)),
+                          borderColor: _standardColor.withValues(alpha: 0.7),
                           fillColor: Colors.transparent,
-                          borderWidth: 2,
+                          borderWidth: 1.5,
                           entryRadius: 0,
                         ),
                         // 2. Players
                         ...widget.players.map((player) {
-                          final values = widget.showAbsolute
-                              ? player.strengthData.absoluteChartValues
-                              : player.strengthData.normalizedPlayerValues;
+                          final values = player.strengthData
+                              .chartValues(absolute: widget.showAbsolute);
 
                           return RadarDataSet(
                             dataEntries: values
@@ -242,24 +251,22 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
         ),
         const SizedBox(width: 5),
         Text(label,
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
       ],
     );
   }
 
-  /// Outer edge of the chart: standard (100) sits at two thirds unless a
-  /// player goes beyond 150.
-  double _scaleMax() {
-    double max = 150;
-    for (final p in widget.players) {
-      final values = widget.showAbsolute
-          ? p.strengthData.absoluteChartValues
-          : p.strengthData.normalizedPlayerValues;
-      for (final v in values) {
-        if (v > max) max = v;
-      }
-    }
-    return max;
+  String _signedPercent(double value) {
+    final text =
+        NumberFormat.decimalPattern(Localizations.localeOf(context).toString())
+            .format(double.parse(value.abs().toStringAsFixed(1)));
+    final sign = value > 0.049
+        ? '+'
+        : value < -0.049
+            ? '\u2212'
+            : '';
+    return '$sign$text%';
   }
 
   static const Map<String, String> _pieceNameKeys = {
@@ -276,9 +283,13 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
   RadarChartTitle _getTitle(int index, double angle) {
     final piece = PieceStrengthData.axisOrder[index];
     // "*" marks pieces shown at their standard value for lack of data.
-    final text =
-        AppLocalizations.of(context)!.translate(_pieceNameKeys[piece]!) +
-            (_anyLowSample(piece) ? ' *' : '');
+    final low = _anyLowSample(piece);
+    var text = AppLocalizations.of(context)!.translate(_pieceNameKeys[piece]!) +
+        (low ? ' *' : '');
+    if (widget.players.length == 1 && !low) {
+      text +=
+          '\n${_signedPercent(widget.players.single.strengthData.deviation(piece, absolute: widget.showAbsolute))}';
+    }
 
     return RadarChartTitle(
       text: text,

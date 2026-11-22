@@ -16,7 +16,8 @@ class AppException implements Exception {
   String get l10nKey => 'error_${code.name}';
 
   @override
-  String toString() => 'AppException(${code.name}${detail == null ? '' : ': $detail'})';
+  String toString() =>
+      'AppException(${code.name}${detail == null ? '' : ': $detail'})';
 }
 
 /// Thin wrapper around `http.get` with a User-Agent, timeouts and errors

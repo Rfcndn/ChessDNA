@@ -111,26 +111,44 @@ List<int> _snapshot(chess_lib.Chess chess) {
     final rank = 7 - (i >> 4);
     final file = i & 7;
     final code = _typeCode(piece.type);
-    out[rank * 8 + file] =
-        piece.color == chess_lib.Color.WHITE ? code : -code;
+    out[rank * 8 + file] = piece.color == chess_lib.Color.WHITE ? code : -code;
   }
   return out;
 }
 
-int _sq(String alg) =>
-    (alg.codeUnitAt(1) - 49) * 8 + (alg.codeUnitAt(0) - 97);
+int _sq(String alg) => (alg.codeUnitAt(1) - 49) * 8 + (alg.codeUnitAt(0) - 97);
 
 const _knightSteps = [
-  [1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]
+  [1, 2],
+  [2, 1],
+  [2, -1],
+  [1, -2],
+  [-1, -2],
+  [-2, -1],
+  [-2, 1],
+  [-1, 2]
 ];
 const _kingSteps = [
-  [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [-1, -1],
+  [0, -1],
+  [1, -1]
 ];
 const _diagonals = [
-  [1, 1], [1, -1], [-1, 1], [-1, -1]
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1]
 ];
 const _orthogonals = [
-  [1, 0], [-1, 0], [0, 1], [0, -1]
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1]
 ];
 
 /// Calls [hit] for every square attacked by the piece on [from].
@@ -194,8 +212,7 @@ List<List<bool>> _attackMaps(List<int> board) {
   return maps;
 }
 
-int _manhattan(int a, int b) =>
-    (a % 8 - b % 8).abs() + (a ~/ 8 - b ~/ 8).abs();
+int _manhattan(int a, int b) => (a % 8 - b % 8).abs() + (a ~/ 8 - b ~/ 8).abs();
 
 _GameStats? _analyzeGame(StyleGame game) {
   final chess = chess_lib.Chess();
@@ -354,11 +371,14 @@ StyleFeatures? extractStyleFeatures(List<StyleGame> games) {
     final stats = _analyzeGame(g);
     if (stats == null) continue;
     perGame.add(stats);
-    if (g.eco != null && g.eco!.isNotEmpty) eco[g.eco!] = (eco[g.eco!] ?? 0) + 1;
+    if (g.eco != null && g.eco!.isNotEmpty) {
+      eco[g.eco!] = (eco[g.eco!] ?? 0) + 1;
+    }
   }
   if (perGame.isEmpty) return null;
 
-  double ratioMean(int Function(_GameStats) num, int Function(_GameStats) den) =>
+  double ratioMean(
+          int Function(_GameStats) num, int Function(_GameStats) den) =>
       _mean([
         for (final s in perGame)
           if (den(s) > 0) num(s) / den(s)
@@ -381,8 +401,7 @@ StyleFeatures? extractStyleFeatures(List<StyleGame> games) {
   final flank = sum((s) => s.flankPushes);
   final center = sum((s) => s.centerPushes);
 
-  final avgQueenDist =
-      _mean(perGame.expand((s) => s.queenDistances), 7.0);
+  final avgQueenDist = _mean(perGame.expand((s) => s.queenDistances), 7.0);
   final queenUsage = (ratioMean((s) => s.queenMoves, (s) => s.totalMoves) +
           math.max(0.0, 1.0 - avgQueenDist / 7.0)) /
       2.0;
@@ -392,8 +411,7 @@ StyleFeatures? extractStyleFeatures(List<StyleGame> games) {
               _mean(perGame.expand((s) => s.bishopMobility)) / 13.0) /
           2.0;
 
-  final avgExchange =
-      _mean(perGame.map((s) => s.queensExchangedMove!), 80.0);
+  final avgExchange = _mean(perGame.map((s) => s.queensExchangedMove!), 80.0);
 
   final values = [
     _mean(perGame.expand((s) => s.tension)),

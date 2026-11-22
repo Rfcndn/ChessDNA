@@ -49,8 +49,8 @@ class ChessComService {
   static bool archiveIsAfter(String url, int until) {
     final match = RegExp(r'/(\d{4})/(\d{2})/?$').firstMatch(url);
     if (match == null) return false;
-    final monthStart = DateTime.utc(
-        int.parse(match.group(1)!), int.parse(match.group(2)!));
+    final monthStart =
+        DateTime.utc(int.parse(match.group(1)!), int.parse(match.group(2)!));
     return monthStart.millisecondsSinceEpoch > until;
   }
 

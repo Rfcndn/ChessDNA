@@ -138,7 +138,7 @@ void main() {
   group('DashboardPage', () {
     testWidgets('welcomes a new user and offers both platforms',
         (tester) async {
-      await tester.pumpWidget(app(DashboardPage(lichess: lichess)));
+      await tester.pumpWidget(app(const DashboardPage()));
       await tester.pumpAndSettle();
 
       expect(find.text('Which grandmaster do you play like?'), findsOneWidget);
@@ -157,7 +157,7 @@ void main() {
       lichess.games = [game('g1', 1000, white: 'Zed', black: 'Rival')];
       await repo.connect(GamePlatform.lichess, 'Zed');
 
-      await tester.pumpWidget(app(DashboardPage(lichess: lichess)));
+      await tester.pumpWidget(app(const DashboardPage()));
       await tester.pumpAndSettle();
 
       expect(find.text('Zed'), findsOneWidget);

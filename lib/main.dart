@@ -79,8 +79,7 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
             const SizedBox(width: 10),
             const Text.rich(TextSpan(children: [
               TextSpan(text: 'Chess'),
-              TextSpan(
-                  text: 'DNA', style: TextStyle(color: AppColors.primary)),
+              TextSpan(text: 'DNA', style: TextStyle(color: AppColors.primary)),
             ])),
           ],
         ),
@@ -88,8 +87,8 @@ class _AnalysisHomePageState extends State<AnalysisHomePage> {
           IconButton(
             icon: const Icon(Icons.info_outline),
             tooltip: l10n.translate('about_title'),
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const AboutPage())),
+            onPressed: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => const AboutPage())),
           ),
           const SizedBox(width: 4),
         ],

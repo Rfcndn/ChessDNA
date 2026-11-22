@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessdna/calculation.dart';
+import 'package:chessdna/models/piece_strength_data.dart';
 
 Map<String, dynamic> rawGame({
   required String moves,
@@ -152,7 +153,6 @@ void main() {
       expect(result.strengthValues['n'], 3.0);
       expect(result.absoluteValues['p'], 1.0);
       expect(result.sampleCounts['n'], 10);
-      expect(result.coachInsight, isNull);
     });
 
     test('phase normalisation removes the "hard phase" bias', () {
@@ -180,8 +180,6 @@ void main() {
       ]);
       expect(result.strengthValues['n']!, greaterThan(3.0));
       expect(result.strengthValues['q']!, lessThan(9.0));
-      expect(result.coachInsight!.pieceType, 'q');
-      expect(result.coachInsight!.messageKey, 'coach_q');
     });
   });
 
@@ -226,5 +224,30 @@ void main() {
     // Neither map has the king on the far side of the board.
     expect(white.sublist(56).every((n) => n == 0), isTrue);
     expect(black.sublist(56).every((n) => n == 0), isTrue);
+  });
+
+  test('the radar scale spreads small differences and keeps the reference', () {
+    final data = PieceStrengthData(
+        {'p': 1.0, 'n': 3.03, 'b': 2.94, 'r': 4.8, 'q': 9.0},
+        {'p': 1.1, 'n': 3.3, 'b': 3.3, 'r': 5.5, 'q': 9.9});
+
+    expect(data.deviation('p'), closeTo(0, 1e-9));
+    expect(data.deviation('n'), closeTo(1, 1e-9));
+    expect(data.deviation('r'), closeTo(-4, 1e-9));
+    expect(data.deviation('q', absolute: true), closeTo(10, 1e-9));
+
+    final relative = data.chartValues(absolute: false);
+    // Order: pawn, knight, bishop, rook, queen.
+    expect(relative[0], PieceStrengthData.chartReference);
+    expect(relative[1], greaterThan(relative[0]));
+    expect(relative[3], lessThan(relative[2]));
+    // A 4% gap is a large part of the radius, not a rounding error.
+    expect(relative[0] - relative[3], greaterThan(25));
+    expect(relative.every((v) => v >= 0 && v <= 100), isTrue);
+
+    // A touched point converts back to the deviation it shows.
+    expect(
+        PieceStrengthData.deviationOfChartValue(relative[3], absolute: false),
+        closeTo(-4, 1e-9));
   });
 }

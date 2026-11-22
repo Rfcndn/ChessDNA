@@ -47,7 +47,10 @@ List<String> sanTokens(String pgn) {
     token = token.replaceFirst(RegExp(r'^\d+\.+'), '');
     token = token.replaceAll(RegExp(r'[!?]+$'), '');
     if (token.isEmpty) continue;
-    if (token == '1-0' || token == '0-1' || token == '1/2-1/2' || token == '*') {
+    if (token == '1-0' ||
+        token == '0-1' ||
+        token == '1/2-1/2' ||
+        token == '*') {
       continue;
     }
     tokens.add(token);
@@ -202,14 +205,6 @@ class ChessValueCalculator {
   /// for absolute values.
   static const double referenceAccuracy = 80.0;
 
-  static const Map<String, String> _puzzleThemes = {
-    'p': 'pawnEndgame',
-    'n': 'knightEndgame',
-    'b': 'bishopEndgame',
-    'r': 'rookEndgame',
-    'q': 'queenEndgame',
-  };
-
   /// Entry point used with `compute`.
   static CalculationResult calculate(List<Map<String, dynamic>> games) {
     return aggregate(games.map(analyzeGame).toList());
@@ -360,30 +355,9 @@ class ChessValueCalculator {
       relative,
       absolute,
       stats,
-      coachInsight: _coachInsight(relative, samples),
       sampleCounts: samples,
       overallAccuracy: overall,
       partialGames: partialGames,
-    );
-  }
-
-  static CoachInsight? _coachInsight(
-      Map<String, double> relative, Map<String, int> samples) {
-    String? weakest;
-    double minRatio = double.infinity;
-    relative.forEach((piece, value) {
-      if ((samples[piece] ?? 0) < minSamples) return;
-      final ratio = value / baseValues[piece]!;
-      if (ratio < minRatio) {
-        minRatio = ratio;
-        weakest = piece;
-      }
-    });
-    if (weakest == null) return null;
-    return CoachInsight(
-      pieceType: weakest!,
-      messageKey: 'coach_$weakest',
-      puzzleTheme: _puzzleThemes[weakest]!,
     );
   }
 
@@ -410,8 +384,8 @@ class ChessValueCalculator {
     into.winsByResign += from.winsByResign;
     into.lossesByResign += from.lossesByResign;
     into.comebackWins += from.comebackWins;
-    from.openingStats.forEach((o, c) =>
-        into.openingStats[o] = (into.openingStats[o] ?? 0) + c);
+    from.openingStats.forEach(
+        (o, c) => into.openingStats[o] = (into.openingStats[o] ?? 0) + c);
   }
 
   /// Lichess-style divider: endgame when few pieces remain, opening during
@@ -463,5 +437,5 @@ class ChessValueCalculator {
     return counts;
   }
 
-  static double _round(double v) => (v * 100).roundToDouble() / 100;
+  static double _round(double v) => (v * 10000).roundToDouble() / 10000;
 }

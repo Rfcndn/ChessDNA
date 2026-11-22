@@ -115,8 +115,8 @@ class StorageService {
   String _safe(String value) =>
       base64Url.encode(utf8.encode(value.toLowerCase())).replaceAll('=', '');
 
-  Future<File> _gamesFile(String platform, String username) async =>
-      File('${(await _dir('games')).path}/${_safe('$platform:$username')}.json');
+  Future<File> _gamesFile(String platform, String username) async => File(
+      '${(await _dir('games')).path}/${_safe('$platform:$username')}.json');
 
   Future<void> saveCachedGames(String platform, String username,
       List<Map<String, dynamic>> games) async {
@@ -191,11 +191,12 @@ class StorageService {
     final file = await _analysisFile(gameId);
     if (!await file.exists()) return {};
     try {
-      final Map<String, dynamic> jsonMap = jsonDecode(await file.readAsString());
+      final Map<String, dynamic> jsonMap =
+          jsonDecode(await file.readAsString());
       // Touch so the least recently used files are trimmed first.
       await file.setLastModified(DateTime.now());
-      return jsonMap.map(
-          (k, v) => MapEntry(int.parse(k), Map<String, dynamic>.from(v)));
+      return jsonMap
+          .map((k, v) => MapEntry(int.parse(k), Map<String, dynamic>.from(v)));
     } catch (_) {
       return {};
     }
@@ -203,7 +204,8 @@ class StorageService {
 
   Future<void> _trimAnalysisFiles() async {
     final dir = await _dir('analysis_v2');
-    final files = await dir.list().where((e) => e is File).cast<File>().toList();
+    final files =
+        await dir.list().where((e) => e is File).cast<File>().toList();
     if (files.length <= _analysisFileLimit) return;
     final dated = <(File, DateTime)>[
       for (final f in files) (f, await f.lastModified()),

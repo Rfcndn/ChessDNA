@@ -141,8 +141,7 @@ class AppTheme {
           disabledBackgroundColor: AppColors.surfaceHigh,
           minimumSize: const Size(0, 48),
           shape: smallShape,
-          textStyle:
-              const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
