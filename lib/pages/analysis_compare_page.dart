@@ -43,8 +43,9 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   String? _autoTriedFor;
   bool _savedLoaded = false;
 
-  /// The connected account has no analysed games to build a chart from.
-  bool _autoFailed = false;
+  /// Why the automatic analysis of the connected account produced nothing:
+  /// no analysed games, or a network problem that can be retried.
+  AppException? _autoError;
 
   @override
   void initState() {
@@ -62,6 +63,15 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     super.dispose();
   }
 
+  bool get _canRetryAuto =>
+      _autoError != null && _autoError!.code != AppErrorCode.noGames;
+
+  void _retryAuto() {
+    // Any value that is not the username makes the next call run again.
+    _autoTriedFor = '';
+    _maybeAutoLoad();
+  }
+
   /// Shows the connected Lichess account without asking for its name again:
   /// from a saved analysis when there is a recent one, otherwise by running
   /// the analysis. When the account changes or is disconnected, the player
@@ -76,7 +86,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     final previous = _autoTriedFor;
     _autoTriedFor = key;
     setState(() {
-      _autoFailed = false;
+      _autoError = null;
       if (previous != null) {
         _players.removeWhere((p) => p.username.toLowerCase() == previous);
       }
@@ -162,12 +172,12 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       setState(() => _players.add(newPlayer));
       await _storageService.saveToFavorites(newPlayer);
       await _loadSavedPlayers();
-      _autoFailed = false;
+      _autoError = null;
     } on AppException catch (e) {
       // An automatic run explains itself in the empty state instead of
       // interrupting with an error.
       if (auto) {
-        if (mounted) setState(() => _autoFailed = true);
+        if (mounted) setState(() => _autoError = e);
       } else if (mounted) {
         _showError(l10n.translate(e.l10nKey));
       }
@@ -353,11 +363,15 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
             padding: const EdgeInsets.only(top: AppSpacing.xl),
             child: EmptyState(
               icon: Icons.radar_rounded,
-              title: l10n.translate(
-                  _autoFailed ? 'piece_dna_no_analysis' : 'add_player_hint'),
+              title: l10n.translate(switch (_autoError?.code) {
+                null => 'add_player_hint',
+                AppErrorCode.noGames => 'piece_dna_no_analysis',
+                _ => _autoError!.l10nKey,
+              }),
               message: l10n.translate('only_lichess_hint'),
-              actionLabel: l10n.translate('add_player'),
-              onAction: _showAddPlayerDialog,
+              actionLabel:
+                  l10n.translate(_canRetryAuto ? 'retry' : 'add_player'),
+              onAction: _canRetryAuto ? _retryAuto : _showAddPlayerDialog,
             ),
           ),
         if (_players.isNotEmpty) ...[

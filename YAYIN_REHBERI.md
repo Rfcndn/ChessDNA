@@ -1,19 +1,19 @@
 # ChessDNA – Google Play yayın rehberi
 
-Son denetim: 21 Kasım 2026, sürüm `1.0.0+1`, paket adı `com.chessdna.app`.
+Son denetim: 10 Aralık 2026, sürüm `1.0.0+1`, paket adı `com.chessdna.app`.
 
 ## 1. Depoda hazır olanlar
 
 | Konu | Durum |
 | --- | --- |
-| Kod kalitesi | `flutter analyze` temiz, 54 test geçiyor (mantık, ağ katmanı ve ana ekranlar) |
+| Kod kalitesi | `flutter analyze` temiz, 69 test geçiyor (mantık, ağ katmanı, ana ekranlar ve paylaşım kartı) |
 | Sürüm paketi | `flutter build appbundle --release` → `build/app/outputs/bundle/release/app-release.aab` (63 MB; kullanıcıya inen boyut cihaz başına yaklaşık 12 MB) |
 | İmza | Yükleme anahtarı `android/app/upload-keystore.jks`, sertifika 2054'e kadar geçerli |
 | Play teknik şartları | Hedef API 36, en düşük API 24, yerel kütüphaneler 16 KB sayfa hizalı |
-| İzinler | Yalnızca `INTERNET` ve `ACCESS_NETWORK_STATE` |
+| İzinler | Yalnızca `INTERNET` ve `ACCESS_NETWORK_STATE`; bulut yedeği ve cihazlar arası aktarım kapalı (veriler cihazda kalır) |
 | Simge | Uyarlanabilir (adaptive) simge; yeniden üretmek için `dart run flutter_launcher_icons` |
 | Mağaza metinleri | `fastlane/metadata/android/{tr-TR,en-US}/` (başlık, kısa ve tam açıklama, sürüm notu) |
-| Mağaza görselleri | Aynı klasörde `images/icon.png` (512×512) ve `images/featureGraphic.png` (1024×500) |
+| Mağaza görselleri | Aynı klasörde `images/icon.png` (512×512), `images/featureGraphic.png` (1024×500) ve `images/phoneScreenshots/` altında Türkçe ve İngilizce 5'er ekran görüntüsü (1080×1920) |
 | Gizlilik politikası | `docs/privacy-policy.md` (GitHub Pages açılınca yayında olur) |
 | Lisans | GPL v3; uygulamanın Hakkında sayfasında kaynak kod ve lisans bağlantıları var |
 
@@ -46,23 +46,19 @@ flutter install --release
 ```
 Kontrol et: Lichess ve Chess.com hesabı ekleme, Stil DNA, Taş DNA, oyun
 incelemede canlı analiz (Stockfish) ve tahtada hamle yaparak varyant deneme,
-Hakkında sayfasındaki bağlantılar, internet yokken açılış.
+Stil sekmesinde "Stil kartımı paylaş" (kartın görsel olarak paylaşılması), Hakkında sayfasındaki bağlantılar, internet yokken açılış.
 Stockfish telefon işlemcisinde (arm64) yalnızca gerçek cihazda denenebilir;
 emülatör testleri bunu kapsamıyor.
 
 ### 2.5 Ekran görüntüleri
-Play en az 2, en fazla 8 telefon ekran görüntüsü ister (9:16, en az 1080 px
-genişlik önerilir). Önerilen sıra:
+Hazır: `fastlane/metadata/android/tr-TR/images/phoneScreenshots/` ve
+`en-US/...` klasörlerinde beşer görüntü var (Stil DNA, paylaşım kartı, taş
+radarı, canlı analizli inceleme, ana ekran). Play en az 2, en fazla 8 ister.
 
-1. Stil DNA kartı ve en yakın büyükustalar
-2. Stil parametreleri listesi
-3. Taş radarı
-4. İki hesaplı ana ekran
-5. Canlı analizli oyun inceleme (istersen bir varyantla)
-6. Oyun listesi
-
-Dosyaları `fastlane/metadata/android/tr-TR/images/phoneScreenshots/` (ve
-İngilizce arayüzle `en-US/...`) klasörüne koy.
+Yüklemeden önce bak: görüntülerde kendi kullanıcı adların ve puanların,
+`4_review` ile `5_home` görüntülerinde ayrıca son rakibinin herkese açık
+kullanıcı adı görünüyor. İstemezsen bu ikisini yükleme ya da başka bir
+oyunla yeniden çek.
 
 ### 2.6 Play Console'da uygulamayı oluştur
 1. "Uygulama oluştur": ad `ChessDNA`, varsayılan dil Türkçe, tür **Uygulama**

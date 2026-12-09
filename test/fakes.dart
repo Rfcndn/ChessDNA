@@ -36,6 +36,9 @@ class FakeLichess extends LichessService {
   List<Map<String, dynamic>>? analysedGames;
   bool missing = false;
 
+  /// The profile request answers with something that is not JSON.
+  bool malformed = false;
+
   /// Extra profile fields, e.g. `perfs`.
   Map<String, dynamic> profile = {};
 
@@ -54,6 +57,7 @@ class FakeLichess extends LichessService {
   @override
   Future<Map<String, dynamic>?> fetchUserProfile(String username) async {
     if (missing) throw const AppException(AppErrorCode.notFound);
+    if (malformed) throw const FormatException('Unexpected character');
     return {'username': username, ...profile};
   }
 }

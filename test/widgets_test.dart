@@ -106,6 +106,45 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('closes only itself when connecting finishes at once',
+        (tester) async {
+      // Validation and the game download both complete in the same instant,
+      // while the dialog is still animating out.
+      await tester.pumpWidget(dialogHost((_, onValidated) async {
+        onValidated();
+      }));
+      await tester.pumpAndSettle();
+      await openDialog(tester);
+
+      await tester.enterText(find.byType(TextField), 'someone');
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ConnectDialog), findsNothing);
+      // The page underneath is still there.
+      expect(find.text('open'), findsOneWidget);
+    });
+
+    testWidgets('gives the buttons back after an unexpected error',
+        (tester) async {
+      await tester.pumpWidget(dialogHost((_, __) async {
+        throw const FormatException('<html>');
+      }));
+      await tester.pumpAndSettle();
+      await openDialog(tester);
+
+      await tester.enterText(find.byType(TextField), 'someone');
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('The server returned an error. Please try again later.'),
+          findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConnectDialog), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+    });
+
     testWidgets('ignores a second submit while connecting', (tester) async {
       final pending = Completer<void>();
       int calls = 0;

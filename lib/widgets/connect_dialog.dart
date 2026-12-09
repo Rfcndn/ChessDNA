@@ -28,6 +28,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
   bool _busy = false;
+  bool _closed = false;
   String? _error;
 
   @override
@@ -46,21 +47,34 @@ class _ConnectDialogState extends State<ConnectDialog> {
       _error = null;
     });
     try {
-      await widget.onConnect(username, () {
-        if (mounted) Navigator.pop(context);
-      });
-      if (mounted) Navigator.pop(context);
+      await widget.onConnect(username, _close);
+      _close();
     } on AppException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = l10n.translate(e.l10nKey);
-      });
-      // Ready to be corrected: keyboard back up, old text selected.
-      _focus.requestFocus();
-      _controller.selection =
-          TextSelection(baseOffset: 0, extentOffset: _controller.text.length);
+      _showError(l10n.translate(e.l10nKey));
+    } catch (_) {
+      // Anything unexpected must still give the buttons back.
+      _showError(l10n.translate('error_server'));
     }
+  }
+
+  /// Closes the dialog once. The state stays mounted while the dialog
+  /// animates out, so a second pop would close the page underneath.
+  void _close() {
+    if (!mounted || _closed) return;
+    _closed = true;
+    Navigator.pop(context);
+  }
+
+  void _showError(String message) {
+    if (!mounted || _closed) return;
+    setState(() {
+      _busy = false;
+      _error = message;
+    });
+    // Ready to be corrected: keyboard back up, old text selected.
+    _focus.requestFocus();
+    _controller.selection =
+        TextSelection(baseOffset: 0, extentOffset: _controller.text.length);
   }
 
   @override
@@ -99,7 +113,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
+            onPressed: _busy ? null : _close,
             child: Text(l10n.translate('cancel'))),
         FilledButton(
           onPressed: _busy ? null : _submit,

@@ -119,7 +119,9 @@ class _GameListPageState extends State<GameListPage> {
     AppException? error;
     await Future.wait(_shown.map((p) async {
       try {
-        added += await _repo.refresh(p);
+        // Not `added += await ...`: that reads `added` before the wait.
+        final fresh = await _repo.refresh(p);
+        added += fresh;
       } on AppException catch (e) {
         error = e;
       }

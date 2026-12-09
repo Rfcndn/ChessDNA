@@ -251,7 +251,9 @@ class _GameReplayPageState extends State<GameReplayPage>
       final entry = <String, dynamic>{
         'eval': live.cp,
         'mate': live.mate,
-        'bestMove': live.bestMove ?? bestMove,
+        // At mate or stalemate the engine answers "bestmove (none)".
+        'bestMove':
+            live.bestMove ?? (_uciMove.hasMatch(bestMove) ? bestMove : null),
         'depth': live.depth,
       };
       setState(() {
@@ -267,8 +269,17 @@ class _GameReplayPageState extends State<GameReplayPage>
     _processNextBatch();
   }
 
+  static final RegExp _uciMove = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
+
+  /// Stand-in evaluation for a delivered mate, where "mate 0" has no sign.
+  static const double _matedCp = 10000;
+
   _LiveEval _toWhiteRelative(EngineInfo info, String fen) {
     final sign = _whiteToMove(fen) ? 1 : -1;
+    if (info.mate == 0) {
+      // The side to move is checkmated; the winner is kept in the sign of cp.
+      return _LiveEval(cp: -sign * _matedCp, mate: 0, depth: info.depth);
+    }
     return _LiveEval(
       cp: info.cp == null ? null : (info.cp! * sign).toDouble(),
       mate: info.mate == null ? null : info.mate! * sign,
@@ -664,7 +675,10 @@ class _GameReplayPageState extends State<GameReplayPage>
     final rankChar = square[1];
 
     final file = fileChar.codeUnitAt(0) - 'a'.codeUnitAt(0);
-    final rank = int.parse(rankChar);
+    final rank = int.tryParse(rankChar);
+    if (rank == null || rank < 1 || rank > 8 || file < 0 || file > 7) {
+      return -1;
+    }
     // rank 8 -> row 0. rank 1 -> row 7.
     // index = (8-rank)*8 + file
     return ((8 - rank) * 8) + file;
@@ -749,8 +763,10 @@ class _GameReplayPageState extends State<GameReplayPage>
   double _winChanceWhite(Map<String, dynamic> entry) {
     final mate = entry['mate'] as int?;
     if (mate != null) {
+      final whiteWins =
+          mate > 0 || (mate == 0 && ((entry['eval'] as num?) ?? 0) > 0);
       return WinChance.fromCp(
-          mate > 0 ? WinChance.cpCeiling : -WinChance.cpCeiling);
+          whiteWins ? WinChance.cpCeiling : -WinChance.cpCeiling);
     }
     return WinChance.fromCp((entry['eval'] as num).round());
   }
@@ -795,7 +811,10 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   /// Text and white share (0-1) for the evaluation bar.
   (String, double) _evalDisplay(double? cp, int? mate) {
-    if (mate != null) return ('M${mate.abs()}', mate > 0 ? 1.0 : 0.0);
+    if (mate != null) {
+      final whiteWins = mate > 0 || (mate == 0 && (cp ?? 0) > 0);
+      return (mate == 0 ? '#' : 'M${mate.abs()}', whiteWins ? 1.0 : 0.0);
+    }
     if (cp == null) return ('0.0', 0.5);
     final score = cp / 100.0;
     final text =
@@ -945,78 +964,82 @@ class _GameReplayPageState extends State<GameReplayPage>
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          child: Column(
-            children: [
-              _buildResultBanner(),
-              const SizedBox(height: AppSpacing.sm),
-              _buildPlayerInfo(topPlayerName, topPlayerRating,
-                  !_isWhiteOrientation, topClock),
-              const SizedBox(height: AppSpacing.sm),
-              Expanded(
-                child: LayoutBuilder(builder: (context, constraints) {
-                  const barWidth = 22.0;
-                  const gap = 6.0;
-                  final boardSize = math.max(
-                      0.0,
-                      math.min(constraints.maxWidth - barWidth - gap,
-                          constraints.maxHeight));
-                  return Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ValueListenableBuilder<_LiveEval?>(
-                          valueListenable: _live,
-                          builder: (context, live, _) {
-                            if (!_isLiveAnalysis) {
+          child: _ScrollWhenShort(
+            minHeight: 520,
+            child: Column(
+              children: [
+                _buildResultBanner(),
+                const SizedBox(height: AppSpacing.sm),
+                _buildPlayerInfo(topPlayerName, topPlayerRating,
+                    !_isWhiteOrientation, topClock),
+                const SizedBox(height: AppSpacing.sm),
+                Expanded(
+                  child: LayoutBuilder(builder: (context, constraints) {
+                    const barWidth = 22.0;
+                    const gap = 6.0;
+                    final boardSize = math.max(
+                        0.0,
+                        math.min(constraints.maxWidth - barWidth - gap,
+                            constraints.maxHeight));
+                    return Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ValueListenableBuilder<_LiveEval?>(
+                            valueListenable: _live,
+                            builder: (context, live, _) {
+                              if (!_isLiveAnalysis) {
+                                final (text, value) =
+                                    _evalDisplay(staticCp, staticMate);
+                                return _buildEvalBar(
+                                    value, text, false, barWidth, boardSize);
+                              }
+                              final loading = live == null && _posKey != -1;
                               final (text, value) =
-                                  _evalDisplay(staticCp, staticMate);
+                                  _evalDisplay(live?.cp, live?.mate);
                               return _buildEvalBar(
-                                  value, text, false, barWidth, boardSize);
-                            }
-                            final loading = live == null && _posKey != -1;
-                            final (text, value) =
-                                _evalDisplay(live?.cp, live?.mate);
-                            return _buildEvalBar(
-                                value, text, loading, barWidth, boardSize);
-                          },
-                        ),
-                        const SizedBox(width: gap),
-                        SizedBox(
-                          width: boardSize,
-                          height: boardSize,
-                          child: RepaintBoundary(
-                            child:
-                                _buildBoard(fromIndex, toIndex, highlightColor),
+                                  value, text, loading, barWidth, boardSize);
+                            },
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
-                  _isWhiteOrientation, bottomClock),
-              const SizedBox(height: AppSpacing.sm),
-              SizedBox(
-                width: double.infinity,
-                // Without data only a one-line hint is shown, which leaves
-                // more room for the board on small screens.
-                height: _analysis.isEmpty && _cachedAnalysis.isEmpty ? 32 : 64,
-                child: EvaluationChart(
-                  // Engine results override the server analysis.
-                  analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
-                  totalMoves: _movesSan.length,
-                  currentMoveIndex: _currentMoveIndex,
-                  onMoveSelected: _goTo,
+                          const SizedBox(width: gap),
+                          SizedBox(
+                            width: boardSize,
+                            height: boardSize,
+                            child: RepaintBoundary(
+                              child: _buildBoard(
+                                  fromIndex, toIndex, highlightColor),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
-              const SizedBox(height: AppSpacing.sm),
-              _buildControls(l10n),
-              const SizedBox(height: AppSpacing.sm),
-            ],
+                const SizedBox(height: AppSpacing.sm),
+                _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
+                    _isWhiteOrientation, bottomClock),
+                const SizedBox(height: AppSpacing.sm),
+                SizedBox(
+                  width: double.infinity,
+                  // Without data only a one-line hint is shown, which leaves
+                  // more room for the board on small screens.
+                  height:
+                      _analysis.isEmpty && _cachedAnalysis.isEmpty ? 32 : 64,
+                  child: EvaluationChart(
+                    // Engine results override the server analysis.
+                    analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
+                    totalMoves: _movesSan.length,
+                    currentMoveIndex: _currentMoveIndex,
+                    onMoveSelected: _goTo,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
+                const SizedBox(height: AppSpacing.sm),
+                _buildControls(l10n),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+            ),
           ),
         ),
       ),
@@ -1120,6 +1143,9 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   static const double _moveChipWidth = 78;
 
+  /// The move the strip was last centred on.
+  int? _stripIndex;
+
   /// Keeps the current move centred in the move strip.
   void _scrollMoveStripToCurrent() {
     if (!_moveStrip.hasClients) return;
@@ -1134,8 +1160,13 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   /// One horizontally scrolling line with every move; tap to jump.
   Widget _buildMoveStrip() {
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _scrollMoveStripToCurrent());
+    // Only when the move changes: rebuilds from the running analysis must
+    // not pull the strip back while the user scrolls it.
+    if (_stripIndex != _currentMoveIndex) {
+      _stripIndex = _currentMoveIndex;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _scrollMoveStripToCurrent());
+    }
     return SizedBox(
       height: 36,
       child: ListView.builder(
@@ -1362,7 +1393,9 @@ class _GameReplayPageState extends State<GameReplayPage>
               valueListenable: _live,
               builder: (context, live, _) {
                 final bm = _isLiveAnalysis ? live?.bestMove : null;
-                if (bm == null || bm.length < 4) return const SizedBox.shrink();
+                if (bm == null || !_uciMove.hasMatch(bm)) {
+                  return const SizedBox.shrink();
+                }
                 return Stack(
                   children: [
                     for (final square in [
@@ -1575,5 +1608,25 @@ class _GameReplayPageState extends State<GameReplayPage>
         ],
       ),
     );
+  }
+}
+
+/// Gives [child] at least [minHeight] and scrolls when the window is shorter
+/// (split screen, or a tablet that ignores the portrait lock), so the board
+/// never collapses to nothing.
+class _ScrollWhenShort extends StatelessWidget {
+  final double minHeight;
+  final Widget child;
+
+  const _ScrollWhenShort({required this.minHeight, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxHeight >= minHeight) return child;
+      return SingleChildScrollView(
+        child: SizedBox(height: minHeight, child: child),
+      );
+    });
   }
 }

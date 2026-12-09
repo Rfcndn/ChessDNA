@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../dna/style_dna_service.dart';
 import '../dna/style_features.dart';
 import '../dna/style_matcher.dart';
 import '../l10n/app_localizations.dart';
+import '../services/api_client.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/platform_icon.dart';
+import '../widgets/style_share_card.dart';
+import 'style_share_page.dart';
 
 /// Playstyle DNA for the user's own accounts: style class, closest
 /// grandmasters and the 12 style parameters.
@@ -28,22 +30,6 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
 
   String? _resultKey;
   Future<StyleResult?>? _result;
-
-  static const Map<PlayStyle, IconData> _styleIcons = {
-    PlayStyle.aggressive: Icons.local_fire_department,
-    PlayStyle.positional: Icons.account_tree,
-    PlayStyle.defensive: Icons.shield,
-    PlayStyle.universal: Icons.all_inclusive,
-    PlayStyle.endgame: Icons.flag_circle,
-  };
-
-  static const Map<PlayStyle, Color> _styleColors = {
-    PlayStyle.aggressive: Colors.deepOrangeAccent,
-    PlayStyle.positional: Colors.lightBlueAccent,
-    PlayStyle.defensive: Colors.tealAccent,
-    PlayStyle.universal: Colors.purpleAccent,
-    PlayStyle.endgame: Colors.amberAccent,
-  };
 
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
 
@@ -78,8 +64,15 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
         }
         if (_source != null && !connected.contains(_source)) _source = null;
         final platforms = _source == null ? connected : [_source!];
-        final loading = platforms.any((p) => _repo.of(p).loading) &&
-            platforms.every((p) => _repo.of(p).games.isEmpty);
+        final noGames = platforms.every((p) => _repo.of(p).games.isEmpty);
+        final loading = noGames && platforms.any((p) => _repo.of(p).loading);
+        // Without games a failed download must not read as "play more games".
+        final error = noGames
+            ? platforms
+                .map((p) => _repo.of(p).error)
+                .whereType<AppException>()
+                .firstOrNull
+            : null;
 
         return Column(
           children: [
@@ -89,26 +82,37 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                   ? const Center(
                       child:
                           CircularProgressIndicator(color: AppColors.primary))
-                  : FutureBuilder<StyleResult?>(
-                      future: _resultFor(platforms),
-                      builder: (context, snap) {
-                        if (snap.connectionState != ConnectionState.done) {
-                          return _message(
-                              Icons.biotech, _l10n.translate('style_computing'),
-                              busy: true);
-                        }
-                        final result = snap.data;
-                        if (result == null) {
-                          return _message(
-                              Icons.hourglass_empty,
-                              _l10n
-                                  .translate('style_not_enough_games')
-                                  .replaceAll(
-                                      '{n}', '${StyleDnaService.minGames}'));
-                        }
-                        return _buildResult(result);
-                      },
-                    ),
+                  : error != null
+                      ? EmptyState(
+                          icon: Icons.cloud_off,
+                          title: _l10n.translate(error.l10nKey),
+                          actionLabel: _l10n.translate('retry'),
+                          onAction: () {
+                            for (final p in platforms) {
+                              _repo.refresh(p).catchError((_) => 0);
+                            }
+                          },
+                        )
+                      : FutureBuilder<StyleResult?>(
+                          future: _resultFor(platforms),
+                          builder: (context, snap) {
+                            if (snap.connectionState != ConnectionState.done) {
+                              return _message(Icons.biotech,
+                                  _l10n.translate('style_computing'),
+                                  busy: true);
+                            }
+                            final result = snap.data;
+                            if (result == null) {
+                              return _message(
+                                  Icons.hourglass_empty,
+                                  _l10n
+                                      .translate('style_not_enough_games')
+                                      .replaceAll('{n}',
+                                          '${StyleDnaService.minGames}'));
+                            }
+                            return _buildResult(result, platforms);
+                          },
+                        ),
             ),
           ],
         );
@@ -156,7 +160,27 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
     );
   }
 
-  Widget _buildResult(StyleResult r) {
+  /// The usernames behind a result, without repeating a shared one.
+  String _accountLabel(List<GamePlatform> platforms) {
+    final names = <String>[];
+    for (final p in platforms) {
+      final name = _repo.of(p).username;
+      if (name != null &&
+          !names.any((n) => n.toLowerCase() == name.toLowerCase())) {
+        names.add(name);
+      }
+    }
+    return names.join(' · ');
+  }
+
+  void _openShare(StyleResult r, List<GamePlatform> platforms) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) =>
+          StyleSharePage(result: r, account: _accountLabel(platforms)),
+    ));
+  }
+
+  Widget _buildResult(StyleResult r, List<GamePlatform> platforms) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -169,6 +193,18 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         for (int i = 0; i < r.matches.length; i++) _gmCard(i + 1, r.matches[i]),
+        if (r.matches.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _openShare(r, platforms),
+                icon: const Icon(Icons.share, size: 18),
+                label: Text(_l10n.translate('share_open')),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 24),
           child: Text(_l10n.translate('style_similarity_note'),
@@ -196,7 +232,7 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
   }
 
   Widget _styleCard(StyleResult r) {
-    final color = _styleColors[r.style]!;
+    final color = styleColors[r.style]!;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -212,7 +248,7 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
         children: [
           Row(
             children: [
-              Icon(_styleIcons[r.style], color: color, size: 36),
+              Icon(styleIcons[r.style], color: color, size: 36),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -263,10 +299,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
   }
 
   Widget _gmCard(int rank, GmMatch m) {
-    final color = _styleColors[m.gm.style]!;
-    final percent =
-        NumberFormat.percentPattern(Localizations.localeOf(context).toString())
-            .format(m.similarity / 100);
+    final color = styleColors[m.gm.style]!;
+    final percent = formatSimilarity(context, m.similarity);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: AppCard(
@@ -294,7 +328,7 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                           fontSize: 16)),
                   const SizedBox(height: 2),
                   Row(children: [
-                    Icon(_styleIcons[m.gm.style], size: 14, color: color),
+                    Icon(styleIcons[m.gm.style], size: 14, color: color),
                     const SizedBox(width: 4),
                     Text(_l10n.translate('style_${m.gm.style.name}'),
                         style: TextStyle(color: color, fontSize: 12)),

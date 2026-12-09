@@ -1,1 +1,1 @@
-First release: Style DNA with grandmaster matching, Piece DNA, unified Lichess + Chess.com games and replay with Stockfish.
+First release: Style DNA with grandmaster matching, Piece DNA, unified Lichess + Chess.com games and replay with Stockfish. Share your result as a style card.

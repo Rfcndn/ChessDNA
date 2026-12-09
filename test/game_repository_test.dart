@@ -57,6 +57,62 @@ void main() {
     expect(games.last['id'], 'g101');
   });
 
+  test('an account that returned all its games cannot load more', () async {
+    lichess.games = [game('a', 300), game('b', 200)];
+    await repo.connect(GamePlatform.lichess, 'me');
+    expect(repo.canLoadMore(GamePlatform.lichess), isFalse);
+
+    // A full first page may have more behind it.
+    lichess.games = [for (int i = 0; i < 130; i++) game('g$i', 1000 - i)];
+    await repo.connect(GamePlatform.lichess, 'other');
+    expect(repo.canLoadMore(GamePlatform.lichess), isTrue);
+    await repo.loadMore(GamePlatform.lichess);
+    expect(repo.of(GamePlatform.lichess).games, hasLength(130));
+    expect(repo.canLoadMore(GamePlatform.lichess), isFalse);
+  });
+
+  test('new games are counted and saved when the list is at its cap', () async {
+    final full = [
+      for (int i = 0; i < GameRepository.maxGames; i++) game('g$i', 10000 - i)
+    ];
+    storage.accounts['Lichess'] = 'me';
+    storage.cache['Lichess:me'] = full;
+    lichess.games = full;
+    await repo.init();
+    expect(repo.of(GamePlatform.lichess).games, hasLength(500));
+
+    lichess.games = [game('new1', 20001), game('new2', 20000), ...full];
+    expect(await repo.refresh(GamePlatform.lichess), 2);
+    expect(repo.of(GamePlatform.lichess).games.first['id'], 'new1');
+    expect(storage.cache['Lichess:me']!.first['id'], 'new1');
+    expect(storage.cache['Lichess:me'], hasLength(500));
+  });
+
+  test('a refresh that ends after disconnecting leaves nothing behind',
+      () async {
+    lichess.games = [game('a', 100)];
+    await repo.connect(GamePlatform.lichess, 'me');
+
+    lichess.games = [game('b', 200), game('a', 100)];
+    final refresh = repo.refresh(GamePlatform.lichess);
+    await repo.disconnect(GamePlatform.lichess);
+    expect(await refresh, 0);
+
+    expect(repo.of(GamePlatform.lichess).isConnected, isFalse);
+    expect(storage.accounts, isEmpty);
+    expect(storage.cache, isEmpty);
+    expect(storage.profiles, isEmpty);
+  });
+
+  test('a reply that is not the expected JSON is a server error', () async {
+    lichess.malformed = true;
+    await expectLater(
+        repo.connect(GamePlatform.lichess, 'me'),
+        throwsA(isA<AppException>()
+            .having((e) => e.code, 'code', AppErrorCode.server)));
+    expect(repo.of(GamePlatform.lichess).isConnected, isFalse);
+  });
+
   test('unknown account is reported and not saved', () async {
     lichess.missing = true;
     await expectLater(

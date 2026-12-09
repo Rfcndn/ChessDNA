@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -17,6 +18,11 @@ void main() {
   // The layouts are built for a phone held upright; the review screen in
   // particular has no room for its board in landscape.
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  // The app's own licence, next to those of its packages.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+        const ['ChessDNA'], await rootBundle.loadString('LICENSE'));
+  });
   StockfishService().init();
   GameRepository.instance.init();
   runApp(const MyApp());

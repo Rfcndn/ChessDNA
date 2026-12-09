@@ -25,6 +25,9 @@ class PlatformState {
   bool loading = false;
   bool loadingMore = false;
 
+  /// False once the platform has returned its oldest game.
+  bool hasMore = true;
+
   /// Last failure of a user-initiated action, cleared by the next success.
   AppException? error;
 
@@ -127,12 +130,14 @@ class GameRepository extends ChangeNotifier {
     notifyListeners();
     try {
       final profile = await _fetchProfile(platform, username);
+      if (!identical(of(platform), state)) return; // disconnected meanwhile
       final cached = await _storage.getCachedGames(platform.label, username);
 
       final previous = state.username;
       state
         ..username = username
         ..profile = profile
+        ..hasMore = true
         ..games = cached;
       await _storage.setAccount(platform.label, username);
       await _storage.saveCachedProfile(platform.label, profile);
@@ -145,6 +150,7 @@ class GameRepository extends ChangeNotifier {
 
       final fresh = await _fetchGames(platform, username, _initialCount);
       if (state.username != username) return; // switched meanwhile
+      if (fresh.length < _initialCount) state.hasMore = false;
       state.games = _merge(fresh, cached);
       await _storage.saveCachedGames(platform.label, username, state.games);
     } on AppException catch (e) {
@@ -159,6 +165,8 @@ class GameRepository extends ChangeNotifier {
   Future<void> disconnect(GamePlatform platform) async {
     final state = of(platform);
     final username = state.username;
+    // Requests still in flight compare against this and drop their result.
+    state.username = null;
     _states[platform] = PlatformState();
     notifyListeners();
     await _storage.clearAccount(platform.label);
@@ -180,20 +188,23 @@ class GameRepository extends ChangeNotifier {
       ..error = null;
     notifyListeners();
     try {
+      final requested = state.games.isEmpty ? _initialCount : _syncCount;
       final results = await Future.wait([
         _fetchProfile(platform, username),
-        _fetchGames(platform, username,
-            state.games.isEmpty ? _initialCount : _syncCount),
+        _fetchGames(platform, username, requested),
       ]);
       if (state.username != username) return 0; // switched meanwhile
       final fresh = results[1] as List<Map<String, dynamic>>;
-      final before = state.games.length;
+      // Counted by id: at the cap the list length no longer grows.
+      final known = {for (final g in state.games) g['id'].toString()};
+      final added =
+          fresh.where((g) => !known.contains(g['id'].toString())).length;
       await _storage.saveCachedProfile(
           platform.label, results[0] as Map<String, dynamic>?);
+      if (fresh.length < requested) state.hasMore = false;
       state
         ..profile = results[0] as Map<String, dynamic>?
         ..games = _merge(fresh, state.games);
-      final added = state.games.length - before;
       if (added > 0) {
         await _storage.saveCachedGames(platform.label, username, state.games);
       }
@@ -212,7 +223,7 @@ class GameRepository extends ChangeNotifier {
     final state = of(platform);
     final username = state.username;
     if (username == null || state.loadingMore || state.games.isEmpty) return;
-    if (state.games.length >= maxGames) return;
+    if (!canLoadMore(platform)) return;
 
     state
       ..loadingMore = true
@@ -222,7 +233,11 @@ class GameRepository extends ChangeNotifier {
       final older = await _fetchGames(platform, username, _pageCount,
           until: _time(state.games.last));
       if (state.username != username) return;
+      final before = state.games.length;
       state.games = _merge(state.games, older);
+      if (older.length < _pageCount || state.games.length == before) {
+        state.hasMore = false;
+      }
       await _storage.saveCachedGames(platform.label, username, state.games);
     } on AppException catch (e) {
       state.error = e;
@@ -234,22 +249,36 @@ class GameRepository extends ChangeNotifier {
   }
 
   bool canLoadMore(GamePlatform platform) =>
-      of(platform).games.isNotEmpty && of(platform).games.length < maxGames;
+      of(platform).games.isNotEmpty &&
+      of(platform).hasMore &&
+      of(platform).games.length < maxGames;
 
   Future<Map<String, dynamic>?> _fetchProfile(
       GamePlatform platform, String username) {
-    return platform == GamePlatform.lichess
+    return _guard(() => platform == GamePlatform.lichess
         ? _lichess.fetchUserProfile(username)
-        : _chessCom.fetchUserStats(username);
+        : _chessCom.fetchUserStats(username));
+  }
+
+  /// A reply that is not the JSON we expect (a proxy's HTML page, a changed
+  /// API) is reported like any other server error.
+  static Future<T> _guard<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on FormatException catch (e) {
+      throw AppException(AppErrorCode.server, e.message);
+    } on TypeError catch (e) {
+      throw AppException(AppErrorCode.server, e.toString());
+    }
   }
 
   Future<List<Map<String, dynamic>>> _fetchGames(
       GamePlatform platform, String username, int count,
       {int? until}) {
-    return platform == GamePlatform.lichess
+    return _guard(() => platform == GamePlatform.lichess
         ? _lichess.fetchGamesForAnalysis(
             username: username, count: count, until: until)
-        : _chessCom.fetchGames(username: username, count: count, until: until);
+        : _chessCom.fetchGames(username: username, count: count, until: until));
   }
 
   static int _time(Map<String, dynamic> game) =>

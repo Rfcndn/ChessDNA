@@ -66,7 +66,9 @@ ChessDNA is free software under the **GNU General Public License v3.0**; see
 [LICENSE](LICENSE).
 
 It includes [Stockfish](https://stockfishchess.org) (GPL v3) through the
-`stockfish_chess_engine` package. Game data comes from the
+[`stockfish_chess_engine`](https://pub.dev/packages/stockfish_chess_engine)
+package, version 0.8.2, which carries the exact Stockfish source that is
+compiled into the app. Game data comes from the
 [Lichess API](https://lichess.org/api) and the
 [Chess.com Published-Data API](https://www.chess.com/news/view/published-data-api).
 Grandmaster profiles are statistics derived from

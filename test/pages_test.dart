@@ -76,13 +76,12 @@ void main() {
       await tester.pumpWidget(app(const GameListPage()));
       await tester.pumpAndSettle();
 
-      // Both lists can still load older games, so the merged list stops at
-      // the newer of the two oldest loaded games (2000) to avoid gaps.
+      // Both accounts are fully loaded, so nothing is held back.
       expect(
           shownOpponents(tester,
               ['LichessNew', 'ChessComMid', 'LichessOld', 'ChessComOldest']),
-          ['LichessNew', 'ChessComMid', 'LichessOld']);
-      expect(find.text('Load older games'), findsOneWidget);
+          ['LichessNew', 'ChessComMid', 'LichessOld', 'ChessComOldest']);
+      expect(find.text('Load older games'), findsNothing);
 
       // One platform alone shows everything it has.
       await tester.tap(find.text('Chess.com'));
@@ -96,6 +95,40 @@ void main() {
       await tester.tap(find.text('Chess.com'));
       await tester.pumpAndSettle();
       expect(find.text('LichessNew'), findsOneWidget);
+    });
+
+    testWidgets('holds back games older than what a platform has loaded',
+        (tester) async {
+      // Lichess returns a full page, so it may have older games than 1000.
+      lichess.games = [
+        for (int i = 0; i < 100; i++)
+          game('l$i', 1099 - i, black: i == 0 ? 'LichessNewest' : 'L$i'),
+        game('lOld', 400, black: 'LichessUnloaded'),
+      ];
+      chessCom.games = [
+        game('c1', 3000, black: 'ChessComNew'),
+        game('c2', 500, black: 'ChessComOld'),
+      ];
+      await repo.connect(GamePlatform.lichess, 'me');
+      await repo.connect(GamePlatform.chessCom, 'me');
+      expect(repo.canLoadMore(GamePlatform.lichess), isTrue);
+      expect(repo.canLoadMore(GamePlatform.chessCom), isFalse);
+
+      await tester.pumpWidget(app(const GameListPage()));
+      await tester.pumpAndSettle();
+
+      // Showing the Chess.com game from 500 would skip the Lichess game
+      // from 400..1000 that is not loaded yet.
+      expect(find.text('ChessComNew'), findsOneWidget);
+      expect(find.text('ChessComOld', skipOffstage: false), findsNothing);
+
+      // Once Lichess has given its last game, everything is shown.
+      await repo.loadMore(GamePlatform.lichess);
+      expect(repo.canLoadMore(GamePlatform.lichess), isFalse);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('ChessComOld'), 600,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.text('ChessComOld'), findsOneWidget);
     });
 
     testWidgets('filters by time control', (tester) async {

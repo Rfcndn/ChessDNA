@@ -1,1 +1,1 @@
-İlk sürüm: büyükusta eşleşmeli Stil DNA'sı, Taş DNA'sı, Lichess + Chess.com oyunları tek yerde ve Stockfish ile oyun tekrarı.
+İlk sürüm: büyükusta eşleşmeli Stil DNA'sı, Taş DNA'sı, Lichess + Chess.com oyunları tek yerde ve Stockfish ile oyun tekrarı. Sonucunu paylaşılabilir bir stil kartı olarak al.

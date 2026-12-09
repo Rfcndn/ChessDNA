@@ -38,7 +38,9 @@ class _DashboardPageState extends State<DashboardPage> {
         .where((p) => _repo.of(p).isConnected)
         .map((p) async {
       try {
-        added += await _repo.refresh(p);
+        // Not `added += await ...`: that reads `added` before the wait.
+        final fresh = await _repo.refresh(p);
+        added += fresh;
       } on AppException catch (e) {
         error = e;
       }

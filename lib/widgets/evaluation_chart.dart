@@ -48,7 +48,10 @@ class EvaluationChart extends StatelessWidget {
         if (data['mate'] != null) {
           final int m = data['mate'];
           // Cap mate at +/- 10.0 equivalent
-          val = m > 0 ? 10.0 : -10.0;
+          // "Mate 0" (delivered mate) keeps its winner in eval.
+          final whiteWins =
+              m > 0 || (m == 0 && ((data['eval'] as num?) ?? 0) > 0);
+          val = whiteWins ? 10.0 : -10.0;
         } else if (data['eval'] != null) {
           // Cp to Pawn units
           val = (data['eval'] as num).toDouble() / 100.0;

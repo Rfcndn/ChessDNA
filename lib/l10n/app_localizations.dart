@@ -14,6 +14,18 @@ class AppLocalizations {
 
   static final Map<String, Map<String, String>> _localizedValues = {
     'en': {
+      'share_open': "Share my style card",
+      'share_title': "Style card",
+      'share_my_style': "MY PLAYSTYLE",
+      'share_closest_gm': "THE GRANDMASTER I PLAY MOST LIKE",
+      'share_question': "Which grandmaster do you play like?",
+      'share_footer': "ChessDNA · free on Google Play",
+      'share_hint': "Share the card as an image, or take a screenshot.",
+      'share_button': "Share",
+      'share_text':
+          "ChessDNA says I play most like {gm} ({percent}). Which grandmaster do you play like?",
+      'share_failed':
+          "Could not share the card. You can take a screenshot instead.",
       'app_title': 'ChessDNA',
       'low_sample': 'Not enough data',
       'player_white': 'White',
@@ -273,6 +285,18 @@ class AppLocalizations {
           'Your accuracy with each piece against a typical club player (grey ring).',
     },
     'tr': {
+      'share_open': "Stil kartımı paylaş",
+      'share_title': "Stil kartı",
+      'share_my_style': "OYUN TARZIM",
+      'share_closest_gm': "EN ÇOK BENZEDİĞİM BÜYÜKUSTA",
+      'share_question': "Sen hangi büyükusta gibi oynuyorsun?",
+      'share_footer': "ChessDNA · Google Play’de ücretsiz",
+      'share_hint': "Kartı görsel olarak paylaş ya da ekran görüntüsünü al.",
+      'share_button': "Paylaş",
+      'share_text':
+          "ChessDNA’ya göre en çok {gm} gibi oynuyorum ({percent}). Sen hangi büyükusta gibi oynuyorsun?",
+      'share_failed':
+          "Kart paylaşılamadı. Bunun yerine ekran görüntüsü alabilirsin.",
       'app_title': 'ChessDNA',
       'low_sample': 'Yetersiz veri',
       'player_white': 'Beyaz',

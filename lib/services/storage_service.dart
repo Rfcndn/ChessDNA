@@ -181,10 +181,22 @@ class StorageService {
     final jsonMap = analysis.map((k, v) => MapEntry(k.toString(), v));
     final file = await _analysisFile(gameId);
     // Write beside the file and rename, so a reader never sees half a file.
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(jsonMap), flush: true);
-    await tmp.rename(file.path);
-    await _trimAnalysisFiles();
+    // The name is unique because the review page can save twice at once
+    // (its timer and its dispose).
+    final tmp =
+        File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    try {
+      await tmp.writeAsString(jsonEncode(jsonMap), flush: true);
+      await tmp.rename(file.path);
+      await _trimAnalysisFiles();
+    } on FileSystemException {
+      // The analysis is only a cache; it is computed again when needed.
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } on FileSystemException {
+        // Nothing more to do.
+      }
+    }
   }
 
   Future<Map<int, Map<String, dynamic>>> getGameAnalysis(String gameId) async {
@@ -204,8 +216,11 @@ class StorageService {
 
   Future<void> _trimAnalysisFiles() async {
     final dir = await _dir('analysis_v2');
-    final files =
-        await dir.list().where((e) => e is File).cast<File>().toList();
+    final files = await dir
+        .list()
+        .where((e) => e is File && e.path.endsWith('.json'))
+        .cast<File>()
+        .toList();
     if (files.length <= _analysisFileLimit) return;
     final dated = <(File, DateTime)>[
       for (final f in files) (f, await f.lastModified()),

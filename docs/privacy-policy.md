@@ -26,6 +26,8 @@ app deletes this information.
   and games for the usernames you enter. These services receive your IP
   address and the usernames, as with any visit to their websites. Their own
   privacy policies apply.
+- If you tap Share on your style card, the card image goes to the app you
+  pick in Android's share sheet, and nowhere else.
 - Nothing else. ChessDNA has no analytics, advertising, crash reporting or
   tracking, and does not collect or share personal data.
 
@@ -62,6 +64,8 @@ kaldırmak bu bilgileri siler.
   API'ye (`api.chess.com`) yapılan istekler. Bu servisler, sitelerini ziyaret
   ettiğinde olduğu gibi IP adresini ve kullanıcı adlarını görür; kendi gizlilik
   politikaları geçerlidir.
+- Stil kartında Paylaş'a dokunursan kart görseli, Android paylaşım
+  menüsünde seçtiğin uygulamaya gider; başka hiçbir yere gitmez.
 - Başka hiçbir şey. ChessDNA'da analiz, reklam, hata raporlama veya takip
   yoktur; kişisel veri toplamaz veya paylaşmaz.
 

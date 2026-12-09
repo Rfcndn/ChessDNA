@@ -23,6 +23,7 @@ dependencies:
   url_launcher: ^6.3.0 # Links on the About page
   path_provider: ^2.1.6
   package_info_plus: ^10.2.2
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -45,3 +46,4 @@ flutter:
   assets:
     - assets/icon.png
     - assets/dna/gm_classical.json
+    - LICENSE
