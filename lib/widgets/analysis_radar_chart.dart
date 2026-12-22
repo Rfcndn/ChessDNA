@@ -32,15 +32,21 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
   @override
   void didUpdateWidget(AnalysisRadarChart old) {
     super.didUpdateWidget(old);
-    if (old.showAbsolute != widget.showAbsolute ||
-        old.players.length != widget.players.length) {
+    if (old.showAbsolute != widget.showAbsolute || _shown != _signature()) {
       _touchedPoint = null;
       _touchedValue = null;
     }
   }
 
+  /// The page changes its player list in place, so the old widget cannot be
+  /// compared with the new one.
+  String _signature() =>
+      [for (final p in widget.players) '${p.username}${p.timestamp}'].join('|');
+  String _shown = '';
+
   @override
   Widget build(BuildContext context) {
+    _shown = _signature();
     if (widget.players.isEmpty) return const SizedBox.shrink();
 
     return Column(
@@ -80,7 +86,11 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
             spacing: 15,
             alignment: WrapAlignment.center,
             children: [
-              ...widget.players.map((p) => _buildLegendItem(p.name, p.color)),
+              ...widget.players.map((p) => _buildLegendItem(
+                  widget.showAbsolute && p.strengthData.rating != null
+                      ? '${p.name} · ${p.strengthData.rating!.round()}'
+                      : p.name,
+                  p.color)),
             ],
           ),
         if (PieceStrengthData.axisOrder.any(_anyLowSample))
@@ -119,19 +129,15 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                               final spot = response.touchedSpot!;
                               final player = widget.players[
                                   spot.touchedDataSetIndex - _firstPlayerSet];
-                              final piece = AppLocalizations.of(context)!
-                                  .translate(_pieceNameKeys[
-                                      PieceStrengthData.axisOrder[
-                                          spot.touchedRadarEntryIndex]]!);
+                              final piece = PieceStrengthData
+                                  .axisOrder[spot.touchedRadarEntryIndex];
+                              final name = AppLocalizations.of(context)!
+                                  .translate(_pieceNameKeys[piece]!);
                               final label = widget.players.length > 1
-                                  ? '${player.name} · $piece'
-                                  : piece;
-                              final deviation = _signedPercent(
-                                  PieceStrengthData.deviationOfChartValue(
-                                      response
-                                          .touchedSpot!.touchedRadarEntry.value,
-                                      absolute: widget.showAbsolute));
-                              _touchedValue = '$label $deviation';
+                                  ? '${player.name} · $name'
+                                  : name;
+                              _touchedValue =
+                                  '$label ${_valueText(player, piece)}';
                             });
                           }
                           // 2. If valid tap on EMPTY space, clear
@@ -146,7 +152,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                         },
                         enabled: true,
                       ),
-                      tickCount: 3,
+                      tickCount: 4,
                       ticksTextStyle:
                           const TextStyle(color: Colors.transparent),
                       gridBorderData:
@@ -178,7 +184,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                             entryRadius: 0,
                           ),
                         // 1. Reference ring: the player's own average, or
-                        // the typical club player.
+                        // a rating of 1500.
                         RadarDataSet(
                           dataEntries: List.filled(
                               PieceStrengthData.axisOrder.length,
@@ -257,7 +263,14 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
     );
   }
 
-  String _signedPercent(double value) {
+  /// The number behind a corner: a rating, or points against the average.
+  String _valueText(PlayerData player, String piece) {
+    final data = player.strengthData;
+    if (widget.showAbsolute) return data.level(piece)?.toString() ?? '\u2013';
+    return _signed(data.deviation(piece));
+  }
+
+  String _signed(double value) {
     final text =
         NumberFormat.decimalPattern(Localizations.localeOf(context).toString())
             .format(double.parse(value.abs().toStringAsFixed(1)));
@@ -266,7 +279,7 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
         : value < -0.049
             ? '\u2212'
             : '';
-    return '$sign$text%';
+    return '$sign$text';
   }
 
   static const Map<String, String> _pieceNameKeys = {
@@ -282,13 +295,12 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
 
   RadarChartTitle _getTitle(int index, double angle) {
     final piece = PieceStrengthData.axisOrder[index];
-    // "*" marks pieces shown at their standard value for lack of data.
+    // "*" marks pieces with too few moves to say anything.
     final low = _anyLowSample(piece);
     var text = AppLocalizations.of(context)!.translate(_pieceNameKeys[piece]!) +
         (low ? ' *' : '');
     if (widget.players.length == 1 && !low) {
-      text +=
-          '\n${_signedPercent(widget.players.single.strengthData.deviation(piece, absolute: widget.showAbsolute))}';
+      text += '\n${_valueText(widget.players.single, piece)}';
     }
 
     return RadarChartTitle(

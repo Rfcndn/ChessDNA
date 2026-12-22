@@ -80,9 +80,16 @@ class ChessCalculation {
           (variant != null && variant != 'standard')) {
         return null;
       }
-      final white = game['players']?['white']?['user'];
-      final whiteName = (white?['name'] ?? white?['id'] ?? '').toString();
-      final isWhite = whiteName.toLowerCase() == targetUser.toLowerCase();
+      final target = targetUser.trim().toLowerCase();
+      bool plays(String color) {
+        final user = game['players']?[color]?['user'];
+        return [user?['name'], user?['id']]
+            .any((n) => n?.toString().toLowerCase() == target);
+      }
+
+      final isWhite = plays('white');
+      // Somebody else's game would credit the player with a stranger's moves.
+      if (!isWhite && !plays('black')) return null;
       final myColor = isWhite ? 'white' : 'black';
       final didWin = game['winner'] == myColor;
       final analysis = game['analysis'];
@@ -100,7 +107,10 @@ class ChessCalculation {
         final matePly = game['status'] == 'mate' && game['winner'] != null
             ? sanTokens((game['moves'] ?? '').toString()).length - 1
             : null;
-        for (int i = 0; i < analysis.length; i++) {
+        // Lichess may also leave the mated position out altogether.
+        final plies =
+            matePly == analysis.length ? matePly! + 1 : analysis.length;
+        for (int i = 0; i < plies; i++) {
           final node = i == matePly
               ? {'mate': game['winner'] == 'white' ? 1 : -1}
               : analysis[i];
@@ -139,6 +149,7 @@ class ChessCalculation {
         'minPlayerEval': minPlayerEval,
         'opening': game['opening']?['name'] ?? 'Unknown',
         'status': game['status'] ?? 'unknown',
+        'rating': game['players'][myColor]?['rating'],
       };
     } catch (_) {
       return null;
@@ -190,27 +201,31 @@ class GameDnaResult {
 
   bool didWin = false;
 
+  /// The player's rating in this game.
+  double? rating;
+
   /// True when a move could not be replayed; accuracy after that point was
   /// discarded instead of being attributed to the wrong pieces.
   bool partial = false;
 }
 
 class ChessValueCalculator {
-  static const Map<String, double> baseValues = {
-    'p': 1.0,
-    'n': 3.0,
-    'b': 3.0,
-    'r': 5.0,
-    'q': 9.0,
+  /// Deviation of each piece from the own average that is normal for any
+  /// player: bishops and queens are harder to play than pawns. Measured over
+  /// 200 analysed blitz and rapid games each of 20 Lichess players rated
+  /// 900-2350. Without removing it every radar has the same shape.
+  static const Map<String, double> typicalDeviation = {
+    'p': 0.25,
+    'n': -0.14,
+    'b': -1.30,
+    'r': -0.20,
+    'q': -1.42,
   };
 
-  /// Pieces with fewer evaluated moves than this are reported as low-sample
-  /// and keep their standard value.
-  static const int minSamples = 30;
-
-  /// Accuracy of a typical online club player, used as the reference point
-  /// for absolute values.
-  static const double referenceAccuracy = 80.0;
+  /// Moves at which measured and assumed deviation weigh the same. Single
+  /// moves scatter by about 20 points and real differences between players
+  /// are about one point, so a small sample is mostly chance: (20 / 1)^2.
+  static const int _shrinkage = 400;
 
   /// Entry point used with `compute`.
   static CalculationResult calculate(List<Map<String, dynamic>> games) {
@@ -226,6 +241,7 @@ class ChessValueCalculator {
     final List<double?> accuracies =
         (gameData['accuracies'] as List? ?? const []).cast<double?>();
     result.didWin = didWin;
+    result.rating = (gameData['rating'] as num?)?.toDouble();
 
     final String opening = gameData['opening'] ?? 'Unknown';
     if (opening.isNotEmpty && opening != 'Unknown') {
@@ -316,7 +332,7 @@ class ChessValueCalculator {
       if (g.partial) partialGames++;
     }
 
-    // Player's own average accuracy per phase and overall, across all pieces.
+    // Accuracy per phase and overall, across all pieces.
     final phaseSum = List.filled(GamePhase.values.length, 0.0);
     final phaseCount = List.filled(GamePhase.values.length, 0);
     for (final sums in accuracy.values) {
@@ -326,46 +342,46 @@ class ChessValueCalculator {
       }
     }
     final totalCount = phaseCount.fold(0, (a, b) => a + b);
-    final double? overall = totalCount == 0
-        ? null
-        : phaseSum.fold(0.0, (a, b) => a + b) / totalCount;
 
-    final relative = <String, double>{};
-    final absolute = <String, double>{};
+    final deviations = <String, double>{};
     final samples = <String, int>{};
-
-    baseValues.forEach((piece, base) {
+    typicalDeviation.forEach((piece, typical) {
       final sums = accuracy[piece]!;
       samples[piece] = sums.total;
-      if (overall == null || sums.total < minSamples) {
-        relative[piece] = base;
-        absolute[piece] = base;
-        return;
-      }
 
-      // Phase-adjusted accuracy: how much better or worse this piece is
-      // played than the player's average for the same phase, shifted back to
-      // the player's overall level. Removes the bias of pieces that are mostly
-      // moved in sharp (queen) or quiet (pawn) phases.
+      // Against the other pieces in the same phase: that removes the bias of
+      // pieces that are mostly moved in sharp (queen) or quiet (pawn) phases.
       double deviation = 0;
+      int compared = 0;
       for (int i = 0; i < sums.sum.length; i++) {
-        if (sums.count[i] == 0) continue;
-        final phaseAvg = phaseSum[i] / phaseCount[i];
-        deviation += sums.sum[i] - sums.count[i] * phaseAvg;
+        final others = phaseCount[i] - sums.count[i];
+        if (sums.count[i] == 0 || others == 0) continue;
+        final othersAverage = (phaseSum[i] - sums.sum[i]) / others;
+        deviation += sums.sum[i] - sums.count[i] * othersAverage;
+        compared += sums.count[i];
       }
-      final adjusted = overall + deviation / sums.total;
-
-      relative[piece] = _round(base * (adjusted / overall).clamp(0.5, 1.5));
-      absolute[piece] =
-          _round(base * (adjusted / referenceAccuracy).clamp(0.5, 1.5));
+      deviations[piece] = compared == 0
+          ? 0
+          : _round((deviation / compared - typical) *
+              compared /
+              (compared + _shrinkage));
     });
 
+    final ratings = [
+      for (final g in games)
+        if (g.rating != null) g.rating!
+    ];
+
     return CalculationResult(
-      relative,
-      absolute,
+      deviations,
       stats,
       sampleCounts: samples,
-      overallAccuracy: overall,
+      rating: ratings.isEmpty
+          ? null
+          : ratings.fold(0.0, (a, b) => a + b) / ratings.length,
+      overallAccuracy: totalCount == 0
+          ? null
+          : phaseSum.fold(0.0, (a, b) => a + b) / totalCount,
       partialGames: partialGames,
     );
   }

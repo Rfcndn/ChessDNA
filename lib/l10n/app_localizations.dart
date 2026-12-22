@@ -17,6 +17,8 @@ class AppLocalizations {
 
   static final Map<String, Map<String, String>> _localizedValues = {
     'en': {
+      'saved_outdated':
+          'This analysis comes from an older version. Connect the account to analyse it again.',
       'stats': 'Stats',
       'settings_title': 'Settings',
       'settings_language': 'Language',
@@ -369,11 +371,13 @@ class AppLocalizations {
       'back_to_game': 'Back to game',
       'promote_to': 'Promote to',
       'radar_relative_hint':
-          'Each piece against your own average. Outside the grey ring: you play better with that piece.',
+          'Each piece against your own average, in accuracy points. Outside the grey ring: a strength of yours. The more games, the clearer the shape.',
       'radar_absolute_hint':
-          'Your accuracy with each piece against a typical club player (grey ring).',
+          'Your average rating in the analysed games, shifted by how well you play each piece. Grey ring: 1500. Lichess ratings usually run higher than Chess.com ones.',
     },
     'tr': {
+      'saved_outdated':
+          'Bu analiz eski bir sürümden kalma. Yeniden analiz etmek için hesabı bağla.',
       'stats': 'İstatistik',
       'settings_title': 'Ayarlar',
       'settings_language': 'Dil',
@@ -725,9 +729,9 @@ class AppLocalizations {
       'back_to_game': 'Oyuna dön',
       'promote_to': 'Terfi',
       'radar_relative_hint':
-          'Her taş, kendi ortalamana göre. Gri halkanın dışı: o taşla ortalamandan iyi oynuyorsun.',
+          'Her taş, kendi ortalamana göre (isabet puanı). Gri halkanın dışı güçlü yanın. Oyun sayısı arttıkça şekil netleşir.',
       'radar_absolute_hint':
-          'Her taştaki isabetin, tipik bir kulüp oyuncusuna (gri halka) göre.',
+          'Analiz edilen oyunlardaki ortalama puanın; taşı ne kadar iyi oynadığına göre kayar. Gri halka: 1500. Lichess puanları genelde Chess.com’dan yüksektir.',
     },
   };
 

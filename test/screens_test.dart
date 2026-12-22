@@ -470,7 +470,7 @@ void main() {
     final player = PlayerData(
       username: 'me',
       displayName: 'me',
-      strengthData: PieceStrengthData(const {}, const {}, const {}),
+      strengthData: const PieceStrengthData({}),
       stats: stats,
       color: Colors.cyan,
       gameCount: 10,

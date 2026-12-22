@@ -236,16 +236,15 @@ class AnalysisStats {
 }
 
 class CalculationResult {
-  /// Values relative to the player's own average (radar "relative" mode).
-  final Map<String, double> strengthValues;
-
-  /// Values against a fixed reference accuracy (radar "absolute" mode).
-  final Map<String, double> absoluteValues;
+  /// See PieceStrengthData.deviations.
+  final Map<String, double> deviations;
   final AnalysisStats stats;
 
-  /// Evaluated moves per piece type; pieces below the minimum keep their
-  /// standard value.
+  /// Evaluated moves per piece type.
   final Map<String, int> sampleCounts;
+
+  /// Average rating in the games, null when unknown.
+  final double? rating;
 
   /// Average Lichess-style move accuracy, null without engine evaluations.
   final double? overallAccuracy;
@@ -253,8 +252,9 @@ class CalculationResult {
   /// Games whose move list could not be fully replayed.
   final int partialGames;
 
-  CalculationResult(this.strengthValues, this.absoluteValues, this.stats,
+  CalculationResult(this.deviations, this.stats,
       {this.sampleCounts = const {},
+      this.rating,
       this.overallAccuracy,
       this.partialGames = 0});
 }

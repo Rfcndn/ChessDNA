@@ -143,31 +143,47 @@ void main() {
   });
 
   group('aggregate', () {
-    test('pieces below the sample minimum keep their standard value', () {
-      final result = ChessValueCalculator.aggregate([
-        syntheticGame({
-          'p': [(GamePhase.opening, 60.0, 10)],
-          'n': [(GamePhase.middlegame, 95.0, 10)],
-        })
-      ]);
-      expect(result.strengthValues['n'], 3.0);
-      expect(result.absoluteValues['p'], 1.0);
-      expect(result.sampleCounts['n'], 10);
+    test('few moves say little about a piece, many say more', () {
+      double knight(int moves) => ChessValueCalculator.aggregate([
+            syntheticGame({
+              'n': [(GamePhase.middlegame, 90.0, moves)],
+              'p': [(GamePhase.middlegame, 85.0, 1000)],
+            })
+          ]).deviations['n']!;
+      expect(knight(10), inExclusiveRange(0, 0.3));
+      expect(knight(2000), greaterThan(4));
     });
 
-    test('phase normalisation removes the "hard phase" bias', () {
+    test('a hard phase does not count against the piece played in it', () {
       // Queen and knight are only moved in the middlegame, where this player
       // averages 70; pawns are only moved in the easy opening at 95.
       final result = ChessValueCalculator.aggregate([
         syntheticGame({
-          'p': [(GamePhase.opening, 95.0, 40)],
-          'n': [(GamePhase.middlegame, 70.0, 40)],
-          'q': [(GamePhase.middlegame, 70.0, 40)],
+          'p': [(GamePhase.opening, 95.0, 400)],
+          'n': [(GamePhase.middlegame, 70.0, 400)],
+          'q': [(GamePhase.middlegame, 70.0, 400)],
         })
       ]);
-      // Played exactly at the player's middlegame level -> standard value.
-      expect(result.strengthValues['q'], 9.0);
-      expect(result.strengthValues['n'], 3.0);
+      expect(result.deviations['q']!.abs(), lessThan(1));
+      expect(result.deviations['n']!.abs(), lessThan(1));
+    });
+
+    test('a player with the usual pattern sits on the ring', () {
+      // Other pieces at 80 and the queen exactly as much lower as for
+      // everybody else.
+      final result = ChessValueCalculator.aggregate([
+        syntheticGame({
+          'p': [(GamePhase.middlegame, 80.0, 400)],
+          'q': [
+            (
+              GamePhase.middlegame,
+              80 + ChessValueCalculator.typicalDeviation['q']!,
+              400
+            )
+          ],
+        })
+      ]);
+      expect(result.deviations['q'], closeTo(0, 1e-3));
     });
 
     test('better and worse pieces move in the right direction', () {
@@ -178,8 +194,27 @@ void main() {
           'p': [(GamePhase.middlegame, 75.0, 40)],
         })
       ]);
-      expect(result.strengthValues['n']!, greaterThan(3.0));
-      expect(result.strengthValues['q']!, lessThan(9.0));
+      expect(result.deviations['n']!, greaterThan(0));
+      expect(result.deviations['q']!, lessThan(0));
+    });
+
+    test('the stronger player is ahead even with a lower accuracy', () {
+      PieceStrengthData player(double rating, double accuracy) {
+        final game = syntheticGame({
+          for (final p in PieceStrengthData.axisOrder)
+            p: [(GamePhase.middlegame, accuracy, 300)],
+        })
+          ..rating = rating;
+        final r = ChessValueCalculator.aggregate([game]);
+        return PieceStrengthData(r.deviations,
+            sampleCounts: r.sampleCounts, rating: r.rating);
+      }
+
+      final weak = player(1000, 88).chartValues(absolute: true);
+      final strong = player(2000, 86).chartValues(absolute: true);
+      for (int i = 0; i < 5; i++) {
+        expect(strong[i] - weak[i], greaterThan(30));
+      }
     });
   });
 
@@ -227,35 +262,37 @@ void main() {
   });
 
   test('the radar scale spreads small differences and keeps the reference', () {
-    final data = PieceStrengthData(
-        {'p': 1.0, 'n': 3.03, 'b': 2.94, 'r': 4.8, 'q': 9.0},
-        {'p': 1.1, 'n': 3.3, 'b': 3.3, 'r': 5.5, 'q': 9.9});
-
-    expect(data.deviation('p'), closeTo(0, 1e-9));
-    expect(data.deviation('n'), closeTo(1, 1e-9));
-    expect(data.deviation('r'), closeTo(-4, 1e-9));
-    expect(data.deviation('q', absolute: true), closeTo(10, 1e-9));
-
-    final relative = data.chartValues(absolute: false);
+    const data = PieceStrengthData({'p': 0, 'n': 1, 'b': -1, 'r': -9, 'q': 0.2},
+        rating: 1700);
     // Order: pawn, knight, bishop, rook, queen.
-    expect(relative[0], PieceStrengthData.chartReference);
-    expect(relative[1], greaterThan(relative[0]));
-    expect(relative[3], lessThan(relative[2]));
-    // A 4% gap is a large part of the radius, not a rounding error.
-    expect(relative[0] - relative[3], greaterThan(25));
-    expect(relative.every((v) => v >= 0 && v <= 100), isTrue);
+    final values = data.chartValues(absolute: false);
+    expect(values[0], closeTo(PieceStrengthData.chartReference, 1e-9));
+    expect(values[1] - values[2], greaterThan(35));
+    expect(values.every((v) => v >= 0 && v <= 100), isTrue);
 
-    // A touched point converts back to the deviation it shows.
-    expect(
-        PieceStrengthData.deviationOfChartValue(relative[3], absolute: false),
-        closeTo(-4, 1e-9));
+    expect(data.level('n'), 1800);
+    expect(const PieceStrengthData({}).level('n'), isNull);
+    expect(PieceStrengthData.chartValueOfLevel(1500),
+        PieceStrengthData.chartReference);
+
+    final copy = PieceStrengthData.fromJson(
+        jsonDecode(jsonEncode(data.toJson())) as Map<String, dynamic>);
+    expect(copy.deviations, data.deviations);
+    expect(copy.rating, 1700);
+  });
+
+  test('games of other people are left out, names are trimmed', () {
+    final g = rawGame(moves: 'e4 e5', winner: 'white');
+    expect(ChessCalculation().processGames([g], 'stranger'), isEmpty);
+    expect(ChessCalculation().processGames([g], ' HERO '), hasLength(1));
   });
 
   test('a mating move is accurate whatever sign the mate node has', () {
     for (final node in [
       {'mate': 0},
       {'mate': -1},
-      <String, dynamic>{}
+      <String, dynamic>{},
+      null, // left out
     ]) {
       final game = ChessCalculation().processGames([
         rawGame(
@@ -264,7 +301,7 @@ void main() {
           analysis: [
             for (int i = 0; i < 5; i++) {'eval': 30},
             {'mate': 1},
-            node,
+            if (node != null) node,
           ],
         )
       ], 'Hero').single;

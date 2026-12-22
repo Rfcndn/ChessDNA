@@ -17,6 +17,10 @@ import '../widgets/app_ui.dart';
 import '../widgets/platform_icon.dart';
 import '../services/device_analysis.dart';
 
+/// Analysed Lichess games read per player. Differences between pieces only
+/// stand out from chance over a couple of hundred games.
+const int _defaultGames = 200;
+
 class AnalysisComparePage extends StatefulWidget {
   /// Replaced in tests.
   final EvaluatePosition? evaluate;
@@ -194,8 +198,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
 
     final player = PlayerData(
       username: key,
-      strengthData: PieceStrengthData(
-          result.strengthValues, result.absoluteValues, result.sampleCounts),
+      strengthData: PieceStrengthData(result.deviations,
+          sampleCounts: result.sampleCounts, rating: result.rating),
       stats: result.stats,
       color: replace?.color ?? _getAvailableColor(),
       gameCount: processed.length,
@@ -315,7 +319,9 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   }
 
   Future<void> _analyzePlayer(String username,
-      {int count = 50, bool auto = false, PlayerData? replace}) async {
+      {int count = _defaultGames,
+      bool auto = false,
+      PlayerData? replace}) async {
     final l10n = AppLocalizations.of(context)!;
     if (_loadingStatus != null) return; // one analysis at a time
     if (replace == null && _players.length >= 5) {
@@ -406,6 +412,23 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         builder: (_) => PlayerDetailSheet(player: player));
   }
 
+  /// Results of an older version cannot be drawn next to new ones, so those
+  /// are analysed again.
+  void _openSaved(PlayerData player) {
+    if (player.version == PlayerData.currentVersion) {
+      _addFromSaved(player);
+    } else if (_isListed(player.username)) {
+      _showError(
+          AppLocalizations.of(context)!.translate('player_exists_error'));
+    } else if (!player.username.endsWith('(${GamePlatform.chessCom.label})')) {
+      _analyzePlayer(player.username);
+    } else if (_canReanalyze(player)) {
+      _analyzeOnDevice(GamePlatform.chessCom);
+    } else {
+      _showError(AppLocalizations.of(context)!.translate('saved_outdated'));
+    }
+  }
+
   void _showSavedPlayersSheet() {
     final l10n = AppLocalizations.of(context)!;
     final dateFormat =
@@ -444,8 +467,8 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
                                   '${l10n.translate('games_count').replaceAll('{n}', '${p.gameCount}')} · ${dateFormat.format(p.timestamp)}',
                                   style: Theme.of(context).textTheme.bodySmall),
                               onTap: () {
-                                _addFromSaved(p);
                                 Navigator.pop(ctx);
+                                _openSaved(p);
                               },
                               trailing: IconButton(
                                 tooltip: l10n.translate('delete'),
@@ -664,7 +687,8 @@ class _AddPlayerDialog extends StatefulWidget {
 
 class _AddPlayerDialogState extends State<_AddPlayerDialog> {
   final TextEditingController _user = TextEditingController();
-  final TextEditingController _count = TextEditingController(text: '50');
+  final TextEditingController _count =
+      TextEditingController(text: '$_defaultGames');
 
   @override
   void dispose() {
@@ -676,7 +700,7 @@ class _AddPlayerDialogState extends State<_AddPlayerDialog> {
   void _submit() {
     final username = _user.text.trim();
     if (username.isEmpty) return;
-    final count = (int.tryParse(_count.text) ?? 50).clamp(10, 250);
+    final count = (int.tryParse(_count.text) ?? _defaultGames).clamp(10, 250);
     Navigator.pop(context, (username, count));
   }
 

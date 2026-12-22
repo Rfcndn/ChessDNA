@@ -13,8 +13,9 @@ class PlayerData {
 
   /// Version of the analysis that produced this data. Saved results from
   /// an older version are recomputed instead of reused: version 2 keeps
-  /// four decimals of piece strength and rotates the heatmap for black.
-  static const int currentVersion = 2;
+  /// four decimals of piece strength and rotates the heatmap for black,
+  /// version 3 measures pieces in accuracy points and stores the rating.
+  static const int currentVersion = 3;
   final int version;
 
   String get name => displayName ?? "$username ($gameCount)";
