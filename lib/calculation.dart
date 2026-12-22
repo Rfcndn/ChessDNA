@@ -96,8 +96,14 @@ class ChessCalculation {
         // analysis[i] is the evaluation after ply i; the start position is
         // roughly +15cp for white.
         double? prevWin = WinChance.fromCp(15);
+        // "Mate 0" does not say who delivered it; the game's winner does.
+        final matePly = game['status'] == 'mate' && game['winner'] != null
+            ? sanTokens((game['moves'] ?? '').toString()).length - 1
+            : null;
         for (int i = 0; i < analysis.length; i++) {
-          final node = analysis[i];
+          final node = i == matePly
+              ? {'mate': game['winner'] == 'white' ? 1 : -1}
+              : analysis[i];
           final whiteMoved = i.isEven;
           final isMyMove = whiteMoved == isWhite;
           final win = WinChance.fromNode(node);

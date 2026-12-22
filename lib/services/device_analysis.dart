@@ -15,7 +15,7 @@ typedef EvaluatePosition = Future<Map<String, dynamic>?> Function(String fen);
 /// platform has none: Chess.com, and Lichess games nobody had analysed.
 class DeviceAnalysis {
   /// Newest games to go through.
-  static const int maxGames = 10;
+  static const int maxGames = 30;
 
   /// Shorter games are over before they say anything about a piece.
   static const int _minPlies = 10;
@@ -78,7 +78,7 @@ List<String> _fensAfterMoves(String moves) {
 /// user of the engine, such as the review screen, takes it over; the pending
 /// evaluation then ends with null.
 class EngineEvaluator {
-  static const int _depth = 10;
+  static const int _depth = 12;
   static const Duration _timeout = Duration(seconds: 20);
 
   final StockfishService _engine = StockfishService();

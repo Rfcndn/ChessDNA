@@ -110,7 +110,7 @@ class AppLocalizations {
           'At least {n} games of this time control are needed. Load older games on the Games tab.',
       'device_scan_title': 'Analyse on this device',
       'device_scan_body':
-          'The built-in engine can go through your last {n} games. It takes a few minutes; keep the app open.',
+          'The built-in engine can go through your last {n} games. It takes a minute or two, depending on your phone; keep the app open.',
       'device_scan_progress': 'Analysing game {i} of {n}',
       'device_scan_interrupted':
           'The analysis was interrupted. Please try again.',
@@ -469,7 +469,7 @@ class AppLocalizations {
           'Bu oyun hızında en az {n} oyun gerekir. Oyunlar sekmesinden daha eski oyunları yükleyebilirsin.',
       'device_scan_title': 'Bu cihazda analiz et',
       'device_scan_body':
-          'Uygulamadaki motor son {n} oyununu inceleyebilir. Birkaç dakika sürer; uygulamayı açık tut.',
+          'Uygulamadaki motor son {n} oyununu inceleyebilir. Telefonuna göre bir iki dakika sürer; uygulamayı açık tut.',
       'device_scan_progress': '{n} oyundan {i}. analiz ediliyor',
       'device_scan_interrupted': 'Analiz yarıda kesildi. Lütfen tekrar dene.',
       'share_open': "Stil kartımı paylaş",

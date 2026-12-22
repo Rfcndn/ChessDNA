@@ -166,6 +166,55 @@ void main() {
       expect(find.text('6 won · 6 lost'), findsOneWidget);
     });
 
+    testWidgets('finds a capital letter typed on a Turkish keyboard',
+        (tester) async {
+      await tester.pumpWidget(app(const GameListPage()));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'İtalian');
+      await tester.pumpAndSettle();
+      expect(find.text('4 won · 4 lost'), findsOneWidget);
+    });
+
+    testWidgets('searches loaded games the merged list does not reach yet',
+        (tester) async {
+      // A full page of newer Chess.com games: older ones are still to load,
+      // so the merged list ends before the Lichess games.
+      final now = DateTime.now().millisecondsSinceEpoch;
+      chessCom.games = [
+        for (int i = 0; i < 100; i++) game('c$i', now + 100000 - i)
+      ];
+      await repo.connect(GamePlatform.chessCom, 'me');
+      expect(repo.canLoadMore(GamePlatform.chessCom), isTrue);
+      await tester.pumpWidget(app(const GameListPage()));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'rival11');
+      await tester.pumpAndSettle();
+      expect(find.text('Rival11'), findsOneWidget);
+    });
+
+    testWidgets('the keyboard stays closed after visiting another page',
+        (tester) async {
+      await tester.pumpWidget(app(Builder(
+          builder: (context) => Column(children: [
+                TextButton(
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const Scaffold(body: Text('B')))),
+                    child: const Text('open')),
+                const Expanded(child: GameListPage()),
+              ]))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      Navigator.pop(tester.element(find.text('B')));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
     testWidgets('filters by result and colour', (tester) async {
       await tester.pumpWidget(app(const GameListPage()));
       await tester.pumpAndSettle();
@@ -286,6 +335,20 @@ void main() {
       expect(find.text('Game report'), findsOneWidget);
       expect(find.text('2. Qh5'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a mate without a sign counts for the winner', (tester) async {
+      setPhone(tester, const Size(400, 860));
+      final data = mateGame();
+      data['analysis'] = [
+        ...data['analysis'] as List,
+        {'mate': 0}
+      ];
+      await open(tester, data);
+      await tester.tap(find.byTooltip('Accuracy').first);
+      await tester.pumpAndSettle();
+      expect(find.text('4. Qxf7#'), findsNothing); // not a blunder
+      expect(find.text('2. Qh5'), findsOneWidget);
     });
 
     testWidgets('shows the mate at the end, not an even position',

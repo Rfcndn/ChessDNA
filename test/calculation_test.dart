@@ -99,8 +99,8 @@ void main() {
       expect(white['didWin'], isTrue);
       expect((white['accuracies'] as List).length, 4);
       expect((black['accuracies'] as List).length, 3);
-      // The mating move has no evaluation after it.
-      expect((white['accuracies'] as List).last, isNull);
+      // Mate has no evaluation after it, but the mating move is judged.
+      expect((white['accuracies'] as List).last as double, greaterThan(99));
       // Black's Nf6 throws away the game.
       expect((black['accuracies'] as List).last as double, lessThan(15));
     });
@@ -249,6 +249,27 @@ void main() {
     expect(
         PieceStrengthData.deviationOfChartValue(relative[3], absolute: false),
         closeTo(-4, 1e-9));
+  });
+
+  test('a mating move is accurate whatever sign the mate node has', () {
+    for (final node in [
+      {'mate': 0},
+      {'mate': -1},
+      <String, dynamic>{}
+    ]) {
+      final game = ChessCalculation().processGames([
+        rawGame(
+          moves: 'e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#',
+          winner: 'white',
+          analysis: [
+            for (int i = 0; i < 5; i++) {'eval': 30},
+            {'mate': 1},
+            node,
+          ],
+        )
+      ], 'Hero').single;
+      expect((game['accuracies'] as List).last as double, greaterThan(99));
+    }
   });
 
   test('a draw by timeout is not a loss on time', () {

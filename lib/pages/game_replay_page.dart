@@ -189,6 +189,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     if (!mounted || cached.isEmpty) return;
     setState(() {
       _cachedAnalysis.addAll(cached);
+      _completeMate();
       _judge();
     });
   }
@@ -490,16 +491,17 @@ class _GameReplayPageState extends State<GameReplayPage>
     final winner = widget.gameData['winner'];
     if (widget.gameData['status'] != 'mate' || winner == null) return;
     final last = _movesSan.length - 1;
-    final mated = {
+    final mated = <String, dynamic>{
       'mate': 0,
       'eval': winner == 'white' ? _matedCp : -_matedCp,
     };
-    if (_analysis.length == last) {
+    if (last < 0) return;
+    if (_analysis.isNotEmpty && _analysis.length == last) {
       _analysis.add(mated);
-    } else if (_analysis.length == last + 1 &&
-        winChanceOf(_analysis[last]) == null) {
+    } else if (_analysis.length > last) {
       _analysis[last] = mated;
     }
+    if (_cachedAnalysis.containsKey(last)) _cachedAnalysis[last] = mated;
   }
 
   void _readServerJudgments() {

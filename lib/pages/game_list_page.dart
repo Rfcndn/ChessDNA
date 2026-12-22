@@ -113,18 +113,21 @@ class _GameListPageState extends State<GameListPage> {
     }
 
     final cutoff = _mergeCutoff(platforms);
-    final entries = <_Entry>[
+    final matches = <_Entry>[
       for (final p in platforms)
         for (final g in _repo.of(p).games)
-          if (_time(g) >= cutoff && _matches(g, _repo.of(p).username!))
-            (game: g, platform: p),
+          if (_matches(g, _repo.of(p).username!)) (game: g, platform: p),
     ];
+    // A search looks through everything that is loaded.
+    final entries = _query.isEmpty
+        ? matches.where((e) => _time(e.game) >= cutoff).toList()
+        : matches;
     if (platforms.length > 1) {
       entries.sort((a, b) => _time(b.game).compareTo(_time(a.game)));
     }
     _cacheKey = key;
     _record = Record();
-    for (final e in entries) {
+    for (final e in matches) {
       _record.add(GameView(e.game).outcome(_repo.of(e.platform).username!));
     }
     return _entries = entries;
@@ -138,9 +141,14 @@ class _GameListPageState extends State<GameListPage> {
     if (_asWhite != null && isWhite != _asWhite) return false;
     if (_query.isEmpty) return true;
     final opponent = view.rawName(isWhite ? 'black' : 'white') ?? '';
-    return opponent.toLowerCase().contains(_query) ||
-        (view.openingName ?? '').toLowerCase().contains(_query);
+    return _fold(opponent).contains(_query) ||
+        _fold(view.openingName ?? '').contains(_query);
   }
+
+  /// Lower case, with the Turkish dotted and dotless i treated as one letter:
+  /// a Turkish keyboard writes "İtalian" at the start of a search.
+  static String _fold(String s) =>
+      s.replaceAll('İ', 'i').toLowerCase().replaceAll('ı', 'i');
 
   /// The platforms "load older games" should fetch from: the single shown
   /// one, or in the merged list those that currently limit how far back it
@@ -296,8 +304,11 @@ class _GameListPageState extends State<GameListPage> {
               controller: _search,
               autocorrect: false,
               textInputAction: TextInputAction.search,
-              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-              onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              onChanged: (v) => setState(() => _query = _fold(v.trim())),
+              // Unfocusing the scope would remember the field, and the keyboard
+              // would come back after returning from another page.
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               style: Theme.of(context).textTheme.bodyMedium,
               decoration: InputDecoration(
                 isDense: true,
