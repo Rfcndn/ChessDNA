@@ -22,7 +22,11 @@ class GmMatch {
   /// Cosine similarity in percent (0-100).
   final double similarity;
 
-  const GmMatch(this.gm, this.similarity);
+  /// The grandmaster's features as percentiles (0-1), from the group of
+  /// games that matched best. Empty when unknown.
+  final List<double> percentiles;
+
+  const GmMatch(this.gm, this.similarity, [this.percentiles = const []]);
 }
 
 class StyleResult {
@@ -55,6 +59,19 @@ class StyleMatcher {
   final List<List<double>> _quantiles;
   final List<GmProfile> gms;
 
+  /// The tables of [normalize], built once instead of on every call: the
+  /// reference levels, and both lists negated and reversed.
+  late final List<List<double>> _refs = [
+    for (final q in _quantiles)
+      [for (int i = 0; i < q.length; i++) i / (q.length - 1)]
+  ];
+  late final List<List<double>> _backQuantiles = [
+    for (final q in _quantiles) [for (final v in q.reversed) -v]
+  ];
+  late final List<List<double>> _backRefs = [
+    for (final r in _refs) [for (final v in r.reversed) -v]
+  ];
+
   StyleMatcher._(this._quantiles, this.gms);
 
   factory StyleMatcher.fromJson(Map<String, dynamic> json) {
@@ -82,10 +99,14 @@ class StyleMatcher {
   StyleResult match(StyleFeatures features, {int top = 3}) {
     final normalized = normalize(features.values);
     final best = <GmProfile, double>{};
+    final bestVector = <GmProfile, List<double>>{};
     for (final gm in gms) {
       for (final v in gm.normalized) {
         final sim = _cosine(normalized, v);
-        if (sim > (best[gm] ?? -2)) best[gm] = sim;
+        if (sim > (best[gm] ?? -2)) {
+          best[gm] = sim;
+          bestVector[gm] = v;
+        }
       }
     }
     final ranked = best.entries.toList()
@@ -98,7 +119,8 @@ class StyleMatcher {
       style: classify(percentiles),
       matches: [
         for (final e in ranked.take(top))
-          GmMatch(e.key, (e.value * 100).clamp(0.0, 100.0)),
+          GmMatch(e.key, (e.value * 100).clamp(0.0, 100.0),
+              bestVector[e.key]!.map(normalCdf).toList()),
       ],
       lowConfidence: features.gamesAnalyzed < minGames,
     );
@@ -111,8 +133,6 @@ class StyleMatcher {
       for (int j = 0; j < raw.length; j++)
         () {
           final q = _quantiles[j];
-          final n = q.length;
-          final refs = [for (int i = 0; i < n; i++) i / (n - 1)];
           final x = raw[j];
           double p;
           if (x <= q.first) {
@@ -122,9 +142,8 @@ class StyleMatcher {
           } else {
             // Average of forward and reversed interpolation, as sklearn does
             // to handle repeated quantile values.
-            final forward = _interp(x, q, refs);
-            final backward = -_interp(-x, [for (final v in q.reversed) -v],
-                [for (final r in refs.reversed) -r]);
+            final forward = _interp(x, q, _refs[j]);
+            final backward = -_interp(-x, _backQuantiles[j], _backRefs[j]);
             p = 0.5 * (forward + backward);
           }
           p = p.clamp(boundsThreshold, 1 - boundsThreshold);

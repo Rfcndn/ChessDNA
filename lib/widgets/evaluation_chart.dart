@@ -1,7 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../models/game_report.dart';
 import '../theme/app_colors.dart';
+
+Color qualityColor(MoveQuality quality) => switch (quality) {
+      MoveQuality.blunder => AppColors.error,
+      MoveQuality.mistake => Colors.deepOrangeAccent,
+      MoveQuality.inaccuracy => AppColors.warning,
+    };
+
+/// White's advantage over the game; tap to jump to a move.
 
 class EvaluationChart extends StatelessWidget {
   final Map<int, dynamic> analysisData;
@@ -9,12 +20,16 @@ class EvaluationChart extends StatelessWidget {
   final int currentMoveIndex;
   final Function(int) onMoveSelected;
 
+  /// Errors to mark on the line, by move index.
+  final Map<int, MoveQuality> quality;
+
   const EvaluationChart({
     super.key,
     required this.analysisData,
     required this.totalMoves,
     required this.currentMoveIndex,
     required this.onMoveSelected,
+    this.quality = const {},
   });
 
   @override
@@ -30,45 +45,25 @@ class EvaluationChart extends StatelessWidget {
 
     final List<FlSpot> spots = [];
 
-    // Convert analysis to spots
-    // Move 0 = Start. (Usually we index moves 0..N-1).
-    // Let's assume index 0 is first move played.
-    // If analysis has index -1 (start pos), we can incude it?
-    // Let's stick to 0..totalMoves-1 for simplicity or map keys directly.
-
-    // Sort keys to ensure order
-    final sortedKeys = analysisData.keys.toList()..sort();
-
-    for (var idx in sortedKeys) {
-      if (idx < -1) continue; // Skip weird indices
+    for (final idx in analysisData.keys.toList()..sort()) {
+      if (idx < -1) continue;
       final data = analysisData[idx];
-      double val = 0.0;
-
-      if (data is Map) {
-        if (data['mate'] != null) {
-          final int m = data['mate'];
-          // Cap mate at +/- 10.0 equivalent
-          // "Mate 0" (delivered mate) keeps its winner in eval.
-          final whiteWins =
-              m > 0 || (m == 0 && ((data['eval'] as num?) ?? 0) > 0);
-          val = whiteWins ? 10.0 : -10.0;
-        } else if (data['eval'] != null) {
-          // Cp to Pawn units
-          val = (data['eval'] as num).toDouble() / 100.0;
-        }
+      // A position without evaluation is left out rather than drawn as even.
+      if (data is! Map) continue;
+      final mate = data['mate'] as num?;
+      final cp = data['eval'] as num?;
+      final double pawns;
+      if (mate != null) {
+        // "Mate 0" (delivered mate) keeps its winner in eval.
+        pawns = mate > 0 || (mate == 0 && (cp ?? 0) > 0) ? 6 : -6;
+      } else if (cp != null) {
+        pawns = (cp / 100).clamp(-6.0, 6.0).toDouble();
       } else {
-        // Assuming raw cp?
-        // val = 0.0;
+        continue;
       }
-
-      // Clamp for visual sanity
-      val = val.clamp(-6.0, 6.0);
       // x is the move index: the evaluation after that move was played.
-      spots.add(FlSpot(idx.toDouble(), val));
+      spots.add(FlSpot(idx.toDouble(), pawns));
     }
-
-    // Override spots usage to be strictly linear based on 0..totalMoves
-    // The simplified version above just plots what we have.
 
     if (spots.isEmpty) return const SizedBox();
 
@@ -95,7 +90,7 @@ class EvaluationChart extends StatelessWidget {
               show: false), // Hide axis labels for clean look
           borderData: FlBorderData(show: false),
           minX: 0,
-          maxX: totalMoves.toDouble(),
+          maxX: math.max(1, totalMoves - 1).toDouble(),
           minY: -6.0,
           maxY: 6.0,
           clipData: const FlClipData.all(),
@@ -146,7 +141,16 @@ class EvaluationChart extends StatelessWidget {
                 color: AppColors.textPrimary,
                 barWidth: 1.5,
                 isStrokeCapRound: true,
-                dotData: const FlDotData(show: false),
+                dotData: FlDotData(
+                  checkToShowDot: (spot, _) =>
+                      quality.containsKey(spot.x.toInt()),
+                  getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
+                    radius: 2.5,
+                    color: qualityColor(
+                        quality[spot.x.toInt()] ?? MoveQuality.inaccuracy),
+                    strokeWidth: 0,
+                  ),
+                ),
                 belowBarData: BarAreaData(
                   show: true,
                   color: Colors.white.withValues(alpha: 0.28),

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/game_stats.dart';
+import '../models/game_view.dart';
 import '../request.dart';
 import 'api_client.dart';
 import 'chess_com_service.dart';
@@ -30,6 +32,13 @@ class PlatformState {
 
   /// Last failure of a user-initiated action, cleared by the next success.
   AppException? error;
+
+  /// The cached games miss fields that newer versions store; the next
+  /// refresh fetches a full page to replace them.
+  bool outdated = false;
+
+  /// When the games were last fetched successfully in this session.
+  DateTime? syncedAt;
 
   bool get isConnected => username != null;
 }
@@ -81,9 +90,10 @@ class GameRepository extends ChangeNotifier {
   }
 
   /// Games per day for the last 7 days (oldest first), both platforms.
-  List<({DateTime day, int games, int seconds})> get weeklyActivity =>
-      _weeklyActivity ??= _computeActivity();
-  List<({DateTime day, int games, int seconds})>? _weeklyActivity;
+  List<({DateTime day, int games, int seconds, Record record})>
+      get weeklyActivity => _weeklyActivity ??= _computeActivity();
+  List<({DateTime day, int games, int seconds, Record record})>?
+      _weeklyActivity;
 
   @override
   void notifyListeners() {
@@ -97,20 +107,55 @@ class GameRepository extends ChangeNotifier {
     await Future.wait(GamePlatform.values.map((p) async {
       final username = await _storage.getAccount(p.label);
       if (username == null) return;
+      final profile = await _storage.getCachedProfile(p.label);
+      final cached = await _storage.getCachedGames(p.label, username);
+      // Connected only once everything is read: a refresh in between would
+      // be overwritten by the cache.
       final state = of(p)
         ..username = username
-        ..profile = await _storage.getCachedProfile(p.label);
-      final cached = await _storage.getCachedGames(p.label, username);
-      // Chess.com caches from before ECO codes were kept are refetched.
-      final outdated = p == GamePlatform.chessCom &&
-          cached.isNotEmpty &&
-          !cached.first.containsKey('eco');
-      state.games = outdated ? const [] : cached;
+        ..profile = profile;
+      // Chess.com caches from before opening names were kept. They stay
+      // usable without a network and are replaced by the next refresh.
+      state
+        ..outdated = p == GamePlatform.chessCom &&
+            cached.isNotEmpty &&
+            !cached.first.containsKey('opening')
+        ..games = cached;
       notifyListeners();
     }));
     await Future.wait(GamePlatform.values
         .where((p) => of(p).isConnected)
         .map((p) => refresh(p).catchError((_) => 0)));
+  }
+
+  /// Refreshes accounts whose games are older than [age], quietly: called
+  /// when the app comes back to the foreground.
+  Future<void> refreshStale(
+      {Duration age = const Duration(minutes: 10)}) async {
+    final now = DateTime.now();
+    await Future.wait(GamePlatform.values.where((p) {
+      final synced = of(p).syncedAt;
+      return of(p).isConnected &&
+          (synced == null || now.difference(synced) > age);
+    }).map((p) => refresh(p).catchError((_) => 0)));
+  }
+
+  /// Joins newly fetched games with the ones already known. When [fresh] is
+  /// a full page without any known game, games in between are missing: the
+  /// older ones are dropped so the list has no silent gap, and "load older
+  /// games" can fetch everything again.
+  static List<Map<String, dynamic>> _join(List<Map<String, dynamic>> fresh,
+      List<Map<String, dynamic>> known, int requested) {
+    return fresh.length >= requested && !_overlap(fresh, known)
+        ? fresh
+        : _merge(fresh, known);
+  }
+
+  static bool _overlap(
+      List<Map<String, dynamic>> a, List<Map<String, dynamic>> b) {
+    if (b.isEmpty) return true;
+    final ids = {for (final g in b) g['id'].toString()};
+    return a.any((g) => ids.contains(g['id'].toString()));
   }
 
   /// Validates [username], stores it and loads its recent games.
@@ -151,7 +196,10 @@ class GameRepository extends ChangeNotifier {
       final fresh = await _fetchGames(platform, username, _initialCount);
       if (state.username != username) return; // switched meanwhile
       if (fresh.length < _initialCount) state.hasMore = false;
-      state.games = _merge(fresh, cached);
+      state
+        ..games = _join(fresh, cached, _initialCount)
+        ..outdated = false
+        ..syncedAt = DateTime.now();
       await _storage.saveCachedGames(platform.label, username, state.games);
     } on AppException catch (e) {
       state.error = e;
@@ -188,24 +236,42 @@ class GameRepository extends ChangeNotifier {
       ..error = null;
     notifyListeners();
     try {
-      final requested = state.games.isEmpty ? _initialCount : _syncCount;
+      var requested =
+          state.games.isEmpty || state.outdated ? _initialCount : _syncCount;
       final results = await Future.wait([
         _fetchProfile(platform, username),
         _fetchGames(platform, username, requested),
       ]);
       if (state.username != username) return 0; // switched meanwhile
-      final fresh = results[1] as List<Map<String, dynamic>>;
+      var fresh = results[1] as List<Map<String, dynamic>>;
+      if (requested < _initialCount &&
+          fresh.length >= requested &&
+          !_overlap(fresh, state.games)) {
+        // More games than one small page were played since the last sync.
+        requested = _initialCount;
+        fresh = await _fetchGames(platform, username, requested);
+        if (state.username != username) return 0;
+      }
       // Counted by id: at the cap the list length no longer grows.
       final known = {for (final g in state.games) g['id'].toString()};
       final added =
           fresh.where((g) => !known.contains(g['id'].toString())).length;
       await _storage.saveCachedProfile(
           platform.label, results[0] as Map<String, dynamic>?);
-      if (fresh.length < requested) state.hasMore = false;
+      if (state.username != username) return 0;
+      final wasOutdated = state.outdated;
+      final joined = _join(fresh, state.games, requested);
+      if (fresh.length < requested) {
+        state.hasMore = false;
+      } else if (state.games.isEmpty || identical(joined, fresh)) {
+        state.hasMore = true;
+      }
       state
         ..profile = results[0] as Map<String, dynamic>?
-        ..games = _merge(fresh, state.games);
-      if (added > 0) {
+        ..games = joined
+        ..outdated = false
+        ..syncedAt = DateTime.now();
+      if (added > 0 || wasOutdated) {
         await _storage.saveCachedGames(platform.label, username, state.games);
       }
       return added;
@@ -230,9 +296,12 @@ class GameRepository extends ChangeNotifier {
       ..error = null;
     notifyListeners();
     try {
+      final oldest = state.games.last;
       final older = await _fetchGames(platform, username, _pageCount,
-          until: _time(state.games.last));
+          until: _time(oldest));
       if (state.username != username) return;
+      // A refresh started the list over: this page no longer joins on.
+      if (state.games.isEmpty || state.games.last['id'] != oldest['id']) return;
       final before = state.games.length;
       state.games = _merge(state.games, older);
       if (older.length < _pageCount || state.games.length == before) {
@@ -296,7 +365,8 @@ class GameRepository extends ChangeNotifier {
     return merged.length > maxGames ? merged.sublist(0, maxGames) : merged;
   }
 
-  List<({DateTime day, int games, int seconds})> _computeActivity() {
+  List<({DateTime day, int games, int seconds, Record record})>
+      _computeActivity() {
     // Rough duration per game by speed, for the "time played" tooltip.
     const seconds = {
       'bullet': 120,
@@ -309,6 +379,7 @@ class GameRepository extends ChangeNotifier {
     final start = DateTime(today.year, today.month, today.day - 6);
     final counts = List.filled(7, 0);
     final time = List.filled(7, 0);
+    final records = List.generate(7, (_) => Record());
 
     for (final state in _states.values) {
       for (final g in state.games) {
@@ -319,6 +390,7 @@ class GameRepository extends ChangeNotifier {
         final i = (day.difference(start).inHours / 24).round();
         if (i < 0 || i > 6) continue;
         counts[i]++;
+        records[i].add(GameView(g).outcome(state.username ?? ''));
         time[i] += seconds[g['speed']] ?? 300;
       }
     }
@@ -327,6 +399,7 @@ class GameRepository extends ChangeNotifier {
         (
           day: DateTime(start.year, start.month, start.day + i),
           games: counts[i],
+          record: records[i],
           seconds: time[i],
         ),
     ];

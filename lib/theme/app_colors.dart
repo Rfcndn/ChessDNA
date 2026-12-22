@@ -23,7 +23,7 @@ class AppColors {
   // Text
   static const Color textPrimary = Color(0xFFF2F5F7);
   static const Color textSecondary = Color(0xFF9AA6AE);
-  static const Color textMuted = Color(0xFF6B7780);
+  static const Color textMuted = Color(0xFF8A96A0);
 
   // Meaning
   static const Color success = Color(0xFF4ADE80);

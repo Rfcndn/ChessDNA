@@ -26,28 +26,39 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
   static const Color _gridColor = AppColors.outline;
   static const Color _standardColor = AppColors.textMuted;
 
+  static const int _firstPlayerSet = 3;
+
+  /// A value read off the old chart means nothing on the new one.
+  @override
+  void didUpdateWidget(AnalysisRadarChart old) {
+    super.didUpdateWidget(old);
+    if (old.showAbsolute != widget.showAbsolute ||
+        old.players.length != widget.players.length) {
+      _touchedPoint = null;
+      _touchedValue = null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.players.isEmpty) return const SizedBox.shrink();
 
     return Column(
       children: [
-        // --- TOGGLE SWITCH ---
-        Container(
-          height: 36,
-          decoration: BoxDecoration(
-            color: AppColors.surfaceHigh,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildToggleOption(
-                  AppLocalizations.of(context)!.translate('relative'), false),
-              _buildToggleOption(
-                  AppLocalizations.of(context)!.translate('absolute'), true),
-            ],
-          ),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(
+                value: false,
+                label:
+                    Text(AppLocalizations.of(context)!.translate('relative'))),
+            ButtonSegment(
+                value: true,
+                label:
+                    Text(AppLocalizations.of(context)!.translate('absolute'))),
+          ],
+          selected: {widget.showAbsolute},
+          onSelectionChanged: (s) => widget.onToggleChanged(s.first),
         ),
         const SizedBox(height: 8),
         Padding(
@@ -82,8 +93,8 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
           ),
         const SizedBox(height: 10),
 
-        // --- GRAFİK ---
-        Expanded(
+        SizedBox(
+          height: 230,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -98,16 +109,29 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
                         touchCallback:
                             (FlTouchEvent event, RadarTouchResponse? response) {
                           // 1. If hitting a spot, update and show
-                          // Data sets 0 and 1 are the invisible scale anchors.
+                          // Data sets 0 and 1 are the invisible scale
+                          // anchors, 2 is the reference ring.
                           if (response?.touchedSpot != null &&
-                              response!.touchedSpot!.touchedDataSetIndex >= 2) {
+                              response!.touchedSpot!.touchedDataSetIndex >=
+                                  _firstPlayerSet) {
                             setState(() {
                               _touchedPoint = response.touchedSpot!.offset;
-                              _touchedValue = _signedPercent(
+                              final spot = response.touchedSpot!;
+                              final player = widget.players[
+                                  spot.touchedDataSetIndex - _firstPlayerSet];
+                              final piece = AppLocalizations.of(context)!
+                                  .translate(_pieceNameKeys[
+                                      PieceStrengthData.axisOrder[
+                                          spot.touchedRadarEntryIndex]]!);
+                              final label = widget.players.length > 1
+                                  ? '${player.name} · $piece'
+                                  : piece;
+                              final deviation = _signedPercent(
                                   PieceStrengthData.deviationOfChartValue(
                                       response
                                           .touchedSpot!.touchedRadarEntry.value,
                                       absolute: widget.showAbsolute));
+                              _touchedValue = '$label $deviation';
                             });
                           }
                           // 2. If valid tap on EMPTY space, clear
@@ -215,30 +239,6 @@ class _AnalysisRadarChartState extends State<AnalysisRadarChart> {
 
   Offset? _touchedPoint;
   String? _touchedValue;
-
-  Widget _buildToggleOption(String text, bool isAbs) {
-    final isSelected = widget.showAbsolute == isAbs;
-    return GestureDetector(
-      onTap: () {
-        widget.onToggleChanged(isAbs);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: isSelected ? Colors.black : AppColors.textSecondary,
-            fontWeight: FontWeight.bold,
-            fontSize: 12,
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _buildLegendItem(String label, Color color) {
     return Row(

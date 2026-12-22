@@ -3,13 +3,19 @@ Hangi büyükusta gibi oynuyorsun?
 ChessDNA, Lichess ve Chess.com oyunlarını okuyup oyun tarzını ortaya çıkarır.
 
 ♟ STİL DNA'SI
-Keskinlik, profilaksi, at karakolları, kale aktivitesi gibi 12 parametreyle oyun tarzını ölçer; seni Agresif Taktikçi, Pozisyonel Stratejist, Savunma Ustası, Oyun Sonu Virtüözü veya Evrensel Oyuncu olarak tanımlar ve sana en çok benzeyen büyükustaları gösterir. Sonucunu tek dokunuşla paylaşabileceğin bir kart olarak al.
+Keskinlik, profilaksi, at karakolları, kale aktivitesi gibi 12 parametreyle oyun tarzını ölçer; seni Agresif Taktikçi, Pozisyonel Stratejist, Savunma Ustası, Oyun Sonu Virtüözü veya Evrensel Oyuncu olarak tanımlar ve sana en çok benzeyen büyükustaları gösterir. Alışkanlıklarını onlarınkiyle yan yana karşılaştır, sonucunu tek dokunuşla paylaşabileceğin bir kart olarak al.
 
 ♞ TAŞ DNA'SI
-Lichess'te bilgisayar analizi yapılmış oyunlarından, hangi taşla en iyi, hangisiyle en zayıf oynadığını ölçer. Gladyatör, Kurban, Maratoncu gibi eğlenceli istatistikler.
+Hangi taşla en iyi, hangisiyle en zayıf oynadığını ölçer: Lichess'te analiz edilmiş oyunlarından ya da Chess.com için de cihazındaki motorla yapılan analizden. Gladyatör, Kurban, Maratoncu gibi eğlenceli istatistikler.
 
 ♜ TÜM OYUNLARIN TEK YERDE
-Lichess ve Chess.com oyunların, puanların ve haftalık aktiviten bir arada. Yerleşik Stockfish motoruyla oyunlarını tekrar izle.
+Lichess ve Chess.com oyunların bir arada. Rakibe veya açılışa göre ara; sonuca, renge ve oyun hızına göre süz.
+
+♛ İSTATİSTİK
+Puan geçmişi; renge, açılışa, rakip gücüne ve günün saatine göre sonuçlar, seriler ve en iyi galibiyetin.
+
+♚ OYUN İNCELEME
+Yerleşik Stockfish motoru hataları bulur, daha iyi hamleyi gösterir ve iki oyuncunun isabetini ölçer. Tahtada kendi fikirlerini dene, PGN'yi kopyala veya oyunu internette aç.
 
 ✓ Hesap gerekmez, sadece kullanıcı adın
 ✓ Reklam yok, takip yok; veriler cihazında kalır

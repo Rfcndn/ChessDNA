@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../widgets/app_ui.dart';
 
 /// Version, source code, licenses and data sources. ChessDNA bundles
 /// Stockfish (GPLv3), so the app is GPLv3 and its source must be offered.
@@ -16,8 +17,19 @@ class AboutPage extends StatelessWidget {
   static const String stockfishUrl = 'https://stockfishchess.org';
   static const String contactEmail = 'chessdnaofficial@gmail.com';
 
-  Future<void> _open(String url) =>
-      launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  Future<void> _open(BuildContext context, String url) async {
+    bool ok;
+    try {
+      ok =
+          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && context.mounted) {
+      showErrorSnackBar(
+          context, AppLocalizations.of(context)!.translate('open_failed'));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +45,7 @@ class AboutPage extends StatelessWidget {
                   color: AppColors.textSecondary, fontSize: 12)),
           trailing: const Icon(Icons.open_in_new,
               color: AppColors.textMuted, size: 18),
-          onTap: () => _open(url),
+          onTap: () => _open(context, url),
         );
 
     Widget section(String key) => Padding(

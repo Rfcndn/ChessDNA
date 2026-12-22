@@ -127,6 +127,7 @@ class ChessCalculation {
         'id': game['id'],
         'isWhite': isWhite,
         'didWin': didWin,
+        'drawn': game['winner'] == null,
         'moves': game['moves'] ?? '',
         'accuracies': accuracies,
         'minPlayerEval': minPlayerEval,
@@ -285,7 +286,9 @@ class ChessValueCalculator {
     }
 
     final String status = gameData['status'] ?? '';
-    if (status == 'outoftime') {
+    if (gameData['drawn'] == true) {
+      // Running out of time against a bare king is a draw, not a loss.
+    } else if (status == 'outoftime') {
       didWin ? funStats.winsByFlag++ : funStats.lossesByFlag++;
     } else if (status == 'resign') {
       didWin ? funStats.winsByResign++ : funStats.lossesByResign++;

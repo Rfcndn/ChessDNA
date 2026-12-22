@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/game_stats.dart' show openingNameFromUrl;
 import 'api_client.dart';
 
 class ChessComService {
@@ -81,6 +82,9 @@ Map<String, dynamic> _normalizeGame(Map<String, dynamic> raw) {
   final white = raw['white'] as Map? ?? const {};
   final black = raw['black'] as Map? ?? const {};
   final pgn = raw['pgn'] as String;
+  final eco = RegExp(r'\[ECO "([^"]+)"\]').firstMatch(pgn)?.group(1);
+  final openingUrl = raw['eco']?.toString() ??
+      RegExp(r'\[ECOUrl "([^"]+)"\]').firstMatch(pgn)?.group(1);
 
   return {
     'id': raw['url'] ?? raw['uuid'],
@@ -90,7 +94,8 @@ Map<String, dynamic> _normalizeGame(Map<String, dynamic> raw) {
     'speed': raw['time_class'] ?? 'unknown',
     'perf': raw['time_class'] ?? 'unknown',
     'status': _status(white['result'], black['result']),
-    'eco': RegExp(r'\[ECO "([^"]+)"\]').firstMatch(pgn)?.group(1),
+    'eco': eco,
+    'opening': {'eco': eco, 'name': openingNameFromUrl(openingUrl)},
     if (raw['initial_setup'] != null &&
         raw['initial_setup'] !=
             'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')

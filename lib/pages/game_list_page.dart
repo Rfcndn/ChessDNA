@@ -4,13 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/game_stats.dart';
 import '../models/game_view.dart';
 import '../services/api_client.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/connect_prompt.dart';
 import '../widgets/platform_icon.dart';
+import '../widgets/record_bar.dart';
 import 'game_replay_page.dart';
 
 typedef _Entry = ({Map<String, dynamic> game, GamePlatform platform});
@@ -25,17 +28,40 @@ class GameListPage extends StatefulWidget {
 }
 
 class _GameListPageState extends State<GameListPage> {
-  static const _categories = ['all', 'bullet', 'blitz', 'rapid', 'classical'];
-
   final GameRepository _repo = GameRepository.instance;
 
   /// null = all connected accounts.
   GamePlatform? _platform;
   String _category = 'all';
+  GameOutcome? _outcome;
+
+  /// true = games played as White, false = as Black.
+  bool? _asWhite;
+  String _query = '';
+  final TextEditingController _search = TextEditingController();
 
   // The merged, filtered list is rebuilt only when its inputs change.
   List<Object?>? _cacheKey;
   List<_Entry> _entries = const [];
+  Record _record = Record();
+
+  bool get _hasSheetFilter => _outcome != null || _asWhite != null;
+  bool get _filtered =>
+      _hasSheetFilter || _query.isNotEmpty || _category != 'all';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() => setState(() {
+        _search.clear();
+        _query = '';
+        _category = 'all';
+        _outcome = null;
+        _asWhite = null;
+      });
 
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
 
@@ -73,6 +99,9 @@ class _GameListPageState extends State<GameListPage> {
     final platforms = _shown;
     final key = <Object?>[
       _category,
+      _outcome,
+      _asWhite,
+      _query,
       for (final p in platforms) ...[p, _repo.of(p).games],
     ];
     final cached = _cacheKey;
@@ -87,19 +116,30 @@ class _GameListPageState extends State<GameListPage> {
     final entries = <_Entry>[
       for (final p in platforms)
         for (final g in _repo.of(p).games)
-          if (_time(g) >= cutoff && _matchesCategory(g)) (game: g, platform: p),
+          if (_time(g) >= cutoff && _matches(g, _repo.of(p).username!))
+            (game: g, platform: p),
     ];
     if (platforms.length > 1) {
       entries.sort((a, b) => _time(b.game).compareTo(_time(a.game)));
     }
     _cacheKey = key;
+    _record = Record();
+    for (final e in entries) {
+      _record.add(GameView(e.game).outcome(_repo.of(e.platform).username!));
+    }
     return _entries = entries;
   }
 
-  bool _matchesCategory(Map<String, dynamic> game) {
-    if (_category == 'all') return true;
-    final speed = GameView(game).speed;
-    return speed == _category || (speed == 'daily' && _category == 'classical');
+  bool _matches(Map<String, dynamic> game, String username) {
+    if (!GameStats.matchesSpeed(game, _category)) return false;
+    final view = GameView(game);
+    if (_outcome != null && view.outcome(username) != _outcome) return false;
+    final isWhite = view.isWhite(username);
+    if (_asWhite != null && isWhite != _asWhite) return false;
+    if (_query.isEmpty) return true;
+    final opponent = view.rawName(isWhite ? 'black' : 'white') ?? '';
+    return opponent.toLowerCase().contains(_query) ||
+        (view.openingName ?? '').toLowerCase().contains(_query);
   }
 
   /// The platforms "load older games" should fetch from: the single shown
@@ -147,12 +187,76 @@ class _GameListPageState extends State<GameListPage> {
   }
 
   void _showError(AppException e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_l10n.translate(e.l10nKey),
-            style: const TextStyle(color: Colors.black)),
-        backgroundColor: AppColors.error));
+    if (mounted) showErrorSnackBar(context, _l10n.translate(e.l10nKey));
   }
+
+  Future<void> _showFilterSheet() => showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => StatefulBuilder(builder: (context, setSheetState) {
+          void update(VoidCallback change) {
+            setState(change);
+            setSheetState(() {});
+          }
+
+          Widget group(String titleKey, List<Widget> chips) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_l10n.translate(titleKey),
+                      style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: AppSpacing.xs),
+                  Wrap(children: [
+                    for (final chip in chips)
+                      SizedBox(height: AppChip.rowHeight, child: chip),
+                  ]),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+              );
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  group('filter_result', [
+                    for (final o in const [
+                      GameOutcome.win,
+                      GameOutcome.draw,
+                      GameOutcome.loss
+                    ])
+                      AppChip(
+                        selected: _outcome == o,
+                        label: GameView.outcomeLabel(o, _l10n),
+                        onTap: () =>
+                            update(() => _outcome = _outcome == o ? null : o),
+                      ),
+                  ]),
+                  group('filter_color', [
+                    for (final white in const [true, false])
+                      AppChip(
+                        selected: _asWhite == white,
+                        label: _l10n
+                            .translate(white ? 'player_white' : 'player_black'),
+                        onTap: () => update(
+                            () => _asWhite = _asWhite == white ? null : white),
+                      ),
+                  ]),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(_l10n.translate('close')),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -161,15 +265,21 @@ class _GameListPageState extends State<GameListPage> {
       builder: (context, _) {
         final connected = _connected;
         if (connected.isEmpty) {
-          return EmptyState(
+          return ConnectPrompt(
             icon: Icons.history_rounded,
-            title: _l10n.translate('profile_not_selected'),
-            message: _l10n.translate('please_select_profile'),
+            message: _l10n.translate('connect_games_hint'),
           );
         }
         return Column(
           children: [
-            _buildFilters(connected),
+            _buildSearch(),
+            GameFilterBar(
+              connected: connected,
+              platform: connected.contains(_platform) ? _platform : null,
+              onPlatform: (p) => setState(() => _platform = p),
+              speed: _category,
+              onSpeed: (c) => setState(() => _category = c),
+            ),
             Expanded(child: _buildContent()),
           ],
         );
@@ -177,47 +287,50 @@ class _GameListPageState extends State<GameListPage> {
     );
   }
 
-  /// One scrolling row: platform choice (only with two accounts), then the
-  /// time controls.
-  Widget _buildFilters(List<GamePlatform> connected) {
-    final selectedPlatform = connected.contains(_platform) ? _platform : null;
-    return SizedBox(
-      height: 52,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-        children: [
-          if (connected.length > 1) ...[
-            for (final p in connected)
-              AppChip(
-                selected: selectedPlatform == p,
-                label: p.label,
-                leading: PlatformIcon(p,
-                    size: 15,
-                    color: selectedPlatform == p ? Colors.black : null),
-                // Tapping the selected platform goes back to all accounts.
-                onTap: () => setState(
-                    () => _platform = selectedPlatform == p ? null : p),
+  Widget _buildSearch() => Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg, AppSpacing.xs, AppSpacing.xs, 0),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _search,
+              autocorrect: false,
+              textInputAction: TextInputAction.search,
+              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+              onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              style: Theme.of(context).textTheme.bodyMedium,
+              decoration: InputDecoration(
+                isDense: true,
+                fillColor: AppColors.surface,
+                hintText: _l10n.translate('search_games'),
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: _l10n.translate('filter_clear'),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
               ),
-            Container(
-              width: 1,
-              margin: const EdgeInsets.fromLTRB(4, 6, 12, 6),
-              color: AppColors.outline,
             ),
-          ],
-          for (final c in _categories)
-            AppChip(
-              selected: _category == c,
-              label: c == 'all'
-                  ? _l10n.translate('all_categories')
-                  : GameView.speedLabel(c, _l10n),
-              onTap: () => setState(() => _category = c),
+          ),
+          IconButton(
+            tooltip: _l10n.translate('filters'),
+            onPressed: _showFilterSheet,
+            color:
+                _hasSheetFilter ? AppColors.primary : AppColors.textSecondary,
+            icon: Badge(
+              isLabelVisible: _hasSheetFilter,
+              backgroundColor: AppColors.primary,
+              smallSize: 8,
+              child: const Icon(Icons.tune_rounded),
             ),
-        ],
-      ),
-    );
-  }
+          ),
+        ]),
+      );
 
   /// Full-height message that still supports pull-to-refresh.
   Widget _buildMessage(IconData icon, String text, {VoidCallback? onRetry}) {
@@ -269,9 +382,29 @@ class _GameListPageState extends State<GameListPage> {
     }
 
     final canLoadMore = _loadMoreTargets().isNotEmpty;
-    if (entries.isEmpty && !canLoadMore) {
-      return _buildMessage(Icons.filter_list_off,
-          '${_l10n.translate('no_games_category')} (${GameView.speedLabel(_category, _l10n)}).');
+    if (entries.isEmpty) {
+      final loading = platforms.any((p) => _repo.of(p).loadingMore);
+      return RefreshIndicator(
+        color: AppColors.primary,
+        backgroundColor: AppColors.surfaceHigh,
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: AppSpacing.xl),
+          children: [
+            EmptyState(
+              icon: Icons.filter_list_off,
+              title: _l10n.translate('stats_no_match'),
+              message: canLoadMore && !loading
+                  ? _l10n.translate('filter_more_hint')
+                  : null,
+              actionLabel: _filtered ? _l10n.translate('filter_clear') : null,
+              onAction: _clearFilters,
+            ),
+            _buildLoadMore(canLoadMore),
+          ],
+        ),
+      );
     }
 
     final locale = Localizations.localeOf(context).toString();
@@ -285,11 +418,13 @@ class _GameListPageState extends State<GameListPage> {
       onRefresh: _refresh,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: entries.length + 1,
+        itemCount: entries.length + 2,
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.xl),
         separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
-        itemBuilder: (context, index) {
+        itemBuilder: (context, i) {
+          if (i == 0) return _buildSummary();
+          final index = i - 1;
           if (index == entries.length) return _buildLoadMore(canLoadMore);
           final entry = entries[index];
           final date = GameView(entry.game).createdAt;
@@ -304,6 +439,29 @@ class _GameListPageState extends State<GameListPage> {
       ),
     );
   }
+
+  /// Results of the games in the list, whatever the filters are.
+  Widget _buildSummary() => Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Text(_l10n.record(_record),
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
+              Text(_l10n.percent(_record.score),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontFeatures: AppTheme.tabular)),
+            ]),
+            const SizedBox(height: 6),
+            RecordBar(_record, height: 6),
+          ],
+        ),
+      );
 
   Widget _buildLoadMore(bool canLoadMore) {
     if (!canLoadMore) return const SizedBox.shrink();
@@ -418,6 +576,14 @@ class _GameCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (view.openingName != null) ...[
+                  const SizedBox(height: 3),
+                  Text(view.openingName!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          text.bodySmall?.copyWith(color: AppColors.textMuted)),
+                ],
               ],
             ),
           ),

@@ -14,13 +14,17 @@ import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/platform_icon.dart';
+import '../services/device_analysis.dart';
 
 class AnalysisComparePage extends StatefulWidget {
   /// Replaced in tests.
+  final EvaluatePosition? evaluate;
   final LichessService? lichess;
   final StorageService? storage;
 
-  const AnalysisComparePage({super.key, this.lichess, this.storage});
+  const AnalysisComparePage(
+      {super.key, this.lichess, this.storage, this.evaluate});
 
   @override
   State<AnalysisComparePage> createState() => _AnalysisComparePageState();
@@ -34,6 +38,13 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   final ChessCalculation _chessCalculation = ChessCalculation();
 
   String? _loadingStatus;
+
+  /// Share of the on-device analysis done (0-1); null for other work.
+  double? _progress;
+  EngineEvaluator? _engine;
+
+  /// Key of the Chess.com account whose saved analysis was looked up.
+  String? _chessComShown;
   List<PlayerData> _savedPlayers = [];
   bool _showAbsolute = false;
 
@@ -60,7 +71,188 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   @override
   void dispose() {
     _repo.removeListener(_maybeAutoLoad);
+    _engine?.stop();
     super.dispose();
+  }
+
+  /// Name a player is listed and saved under. Lichess names stand alone;
+  /// the same name on Chess.com is a different account.
+  static String _keyFor(GamePlatform platform, String username) =>
+      platform == GamePlatform.lichess
+          ? username
+          : '$username (${platform.label})';
+
+  bool _isListed(String key) =>
+      _players.any((p) => p.username.toLowerCase() == key.toLowerCase());
+
+  /// Chess.com has no analysis to fetch, but one made on this device earlier
+  /// is shown again.
+  void _maybeShowChessCom() {
+    final username = _repo.of(GamePlatform.chessCom).username;
+    final key =
+        username == null ? null : _keyFor(GamePlatform.chessCom, username);
+    if (key == _chessComShown || _loadingStatus != null) return;
+    final previous = _chessComShown;
+    _chessComShown = key;
+    if (previous != null) {
+      setState(() => _players.removeWhere((p) => p.username == previous));
+    }
+    final saved = _savedPlayers.where(
+        (p) => p.username == key && p.version == PlayerData.currentVersion);
+    if (key != null && saved.isNotEmpty) _addFromSaved(saved.first);
+  }
+
+  /// Runs the built-in engine over the newest games of a connected account
+  /// and shows the result like any other player.
+  Future<void> _analyzeOnDevice(GamePlatform platform,
+      {PlayerData? replace}) async {
+    final l10n = AppLocalizations.of(context)!;
+    final username = _repo.of(platform).username;
+    if (_loadingStatus != null || username == null) return;
+    if (replace == null && _players.length >= 5) {
+      _showError(l10n.translate('max_players_error'));
+      return;
+    }
+    final games = DeviceAnalysis.candidates(_repo.of(platform).games);
+    if (games.isEmpty) {
+      _showError(l10n.translate('error_noGames'));
+      return;
+    }
+    String status(int game) => l10n
+        .translate('device_scan_progress')
+        .replaceAll('{i}', '$game')
+        .replaceAll('{n}', '${games.length}');
+    setState(() {
+      _progress = 0;
+      _loadingStatus = status(1);
+    });
+
+    try {
+      var evaluate = widget.evaluate;
+      if (evaluate == null) {
+        final engine = _engine = EngineEvaluator();
+        if (!await engine.start()) {
+          if (mounted && !_scanCancelled) {
+            _showError(l10n.translate('engine_failed'));
+          }
+          return;
+        }
+        evaluate = engine.evaluate;
+      }
+      final analysed =
+          await DeviceAnalysis.run(games, evaluate, onProgress: (share, game) {
+        if (!mounted) return;
+        setState(() {
+          _progress = share;
+          _loadingStatus = status(game);
+        });
+      });
+      if (!mounted) return;
+      if (analysed == null) {
+        if (!_scanCancelled) {
+          _showError(l10n.translate('device_scan_interrupted'));
+        }
+        return;
+      }
+      await _addResult(analysed, username,
+          key: _keyFor(platform, username), replace: replace);
+    } on AppException catch (e) {
+      if (mounted) _showError(l10n.translate(e.l10nKey));
+    } finally {
+      _engine?.stop();
+      _engine = null;
+      _scanCancelled = false;
+      if (mounted) {
+        setState(() {
+          _loadingStatus = null;
+          _progress = null;
+        });
+        _maybeAutoLoad();
+      }
+    }
+  }
+
+  bool _scanCancelled = false;
+
+  void _cancelScan() {
+    _scanCancelled = true;
+    _engine?.stop();
+  }
+
+  /// Computes the statistics of [rawGames] and lists them as [key], in place
+  /// of [replace] when given.
+  Future<void> _addResult(List<Map<String, dynamic>> rawGames, String username,
+      {required String key, PlayerData? replace}) async {
+    final processed = _chessCalculation.processGames(rawGames, username);
+    if (processed.isEmpty) throw const AppException(AppErrorCode.noGames);
+    setState(() {
+      _loadingStatus =
+          '${processed.length} ${AppLocalizations.of(context)!.translate('processing_games')}';
+    });
+    final result = await compute(ChessValueCalculator.calculate, processed);
+    if (!mounted) return;
+
+    final player = PlayerData(
+      username: key,
+      strengthData: PieceStrengthData(
+          result.strengthValues, result.absoluteValues, result.sampleCounts),
+      stats: result.stats,
+      color: replace?.color ?? _getAvailableColor(),
+      gameCount: processed.length,
+      displayName: key,
+    );
+    setState(() {
+      final index = replace == null ? -1 : _players.indexOf(replace);
+      index < 0 ? _players.add(player) : _players[index] = player;
+    });
+    await _storageService.saveToFavorites(player);
+    await _loadSavedPlayers();
+  }
+
+  /// A Chess.com player can be analysed again only while that account is
+  /// connected: its games come from the repository.
+  bool _canReanalyze(PlayerData player) {
+    if (!player.username.endsWith('(${GamePlatform.chessCom.label})')) {
+      return true;
+    }
+    final connected = _repo.of(GamePlatform.chessCom).username;
+    return connected != null &&
+        player.username == _keyFor(GamePlatform.chessCom, connected);
+  }
+
+  void _reanalyze(PlayerData player) {
+    final chessCom = _repo.of(GamePlatform.chessCom).username;
+    if (chessCom != null &&
+        player.username == _keyFor(GamePlatform.chessCom, chessCom)) {
+      _analyzeOnDevice(GamePlatform.chessCom, replace: player);
+    } else {
+      _analyzePlayer(player.username, replace: player);
+    }
+  }
+
+  void _removePlayer(PlayerData player) {
+    final index = _players.indexOf(player);
+    setState(() => _players.remove(player));
+    final l10n = AppLocalizations.of(context)!;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(l10n
+            .translate('player_removed')
+            .replaceAll('{name}', player.username)),
+        // An action would otherwise keep the message until it is swiped away.
+        persist: false,
+        action: SnackBarAction(
+          label: l10n.translate('undo'),
+          textColor: AppColors.primary,
+          onPressed: () {
+            if (!mounted || _players.length >= 5) return;
+            if (_isListed(player.username)) return;
+            setState(
+                () => _players.insert(index.clamp(0, _players.length), player));
+          },
+        ),
+      ));
   }
 
   bool get _canRetryAuto =>
@@ -79,6 +271,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   void _maybeAutoLoad() {
     final username = _repo.of(GamePlatform.lichess).username;
     if (!mounted || !_savedLoaded) return;
+    _maybeShowChessCom();
     final key = username?.toLowerCase();
     if (_autoTriedFor == key) return;
     if (_loadingStatus != null) return; // retried when the analysis ends
@@ -91,7 +284,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         _players.removeWhere((p) => p.username.toLowerCase() == previous);
       }
     });
-    if (username == null || _players.isNotEmpty) return;
+    if (username == null || _isListed(username)) return;
 
     final recent = _savedPlayers.where((p) =>
         p.username.toLowerCase() == key &&
@@ -122,15 +315,14 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   }
 
   Future<void> _analyzePlayer(String username,
-      {int count = 50, bool auto = false}) async {
+      {int count = 50, bool auto = false, PlayerData? replace}) async {
     final l10n = AppLocalizations.of(context)!;
     if (_loadingStatus != null) return; // one analysis at a time
-    if (_players.length >= 5) {
+    if (replace == null && _players.length >= 5) {
       _showError(l10n.translate('max_players_error'));
       return;
     }
-    if (_players
-        .any((p) => p.username.toLowerCase() == username.toLowerCase())) {
+    if (replace == null && _isListed(username)) {
       _showError(l10n.translate('player_exists_error'));
       return;
     }
@@ -145,33 +337,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
           username: username, count: count, onlyAnalysed: true);
       if (!mounted) return;
 
-      final processedGames = _chessCalculation.processGames(rawGames, username);
-      if (processedGames.isEmpty) {
-        throw const AppException(AppErrorCode.noGames);
-      }
-
-      setState(() {
-        _loadingStatus =
-            "${processedGames.length} ${l10n.translate('processing_games')}";
-      });
-
-      final result =
-          await compute(ChessValueCalculator.calculate, processedGames);
-      if (!mounted) return;
-
-      final newPlayer = PlayerData(
-        username: username,
-        strengthData: PieceStrengthData(
-            result.strengthValues, result.absoluteValues, result.sampleCounts),
-        stats: result.stats,
-        color: _getAvailableColor(),
-        gameCount: processedGames.length,
-        displayName: username,
-      );
-
-      setState(() => _players.add(newPlayer));
-      await _storageService.saveToFavorites(newPlayer);
-      await _loadSavedPlayers();
+      await _addResult(rawGames, username, key: username, replace: replace);
       _autoError = null;
     } on AppException catch (e) {
       // An automatic run explains itself in the empty state instead of
@@ -194,17 +360,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       _showError(AppLocalizations.of(context)!.translate('max_players_error'));
       return;
     }
-    if (_players
-        .any((p) => p.username.toLowerCase() == data.username.toLowerCase())) {
-      return;
-    }
+    if (_isListed(data.username)) return;
 
     setState(() {
-      // Re-assign color to match current slot
-      // We can't easily change final fields, so we copy.
-      // Or just allow original color? Better to assign unique color for chart clarity.
-      // PlayerData is immutable mostly. Let's create new.
-
+      // A colour nobody on the chart has yet.
       final newColor = _getAvailableColor();
 
       final newPlayer = PlayerData(
@@ -310,16 +469,13 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     );
   }
 
-  void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(message, style: const TextStyle(color: Colors.black)),
-          backgroundColor: AppColors.error),
-    );
-  }
+  void _showError(String message) => showErrorSnackBar(context, message);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: _repo, builder: (context, _) => _buildPage(context));
+
+  Widget _buildPage(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final text = Theme.of(context).textTheme;
     final busy = _loadingStatus != null;
@@ -353,9 +509,15 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
             style: text.bodySmall?.copyWith(height: 1.4)),
         const SizedBox(height: AppSpacing.lg),
         if (busy) ...[
-          const LinearProgressIndicator(minHeight: 3),
+          LinearProgressIndicator(minHeight: 3, value: _progress),
           const SizedBox(height: AppSpacing.sm),
-          Text(_loadingStatus!, style: text.bodySmall),
+          Row(children: [
+            Expanded(child: Text(_loadingStatus!, style: text.bodySmall)),
+            if (_engine != null)
+              TextButton(
+                  onPressed: _cancelScan,
+                  child: Text(l10n.translate('cancel'))),
+          ]),
           const SizedBox(height: AppSpacing.lg),
         ],
         if (_players.isEmpty && !busy)
@@ -377,13 +539,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         if (_players.isNotEmpty) ...[
           AppCard(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: SizedBox(
-              height: 320,
-              child: AnalysisRadarChart(
-                players: _players,
-                showAbsolute: _showAbsolute,
-                onToggleChanged: (val) => setState(() => _showAbsolute = val),
-              ),
+            child: AnalysisRadarChart(
+              players: _players,
+              showAbsolute: _showAbsolute,
+              onToggleChanged: (val) => setState(() => _showAbsolute = val),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -392,7 +551,49 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
             const SizedBox(height: AppSpacing.sm),
           ],
         ],
+        if (!busy)
+          for (final p in GamePlatform.values)
+            if (_repo.of(p).games.isNotEmpty &&
+                !_isListed(_keyFor(p, _repo.of(p).username!)))
+              _buildDeviceCard(p),
       ],
+    );
+  }
+
+  /// Offers the built-in engine for an account without analysed games.
+  Widget _buildDeviceCard(GamePlatform platform) {
+    final l10n = AppLocalizations.of(context)!;
+    final text = Theme.of(context).textTheme;
+    final count = DeviceAnalysis.candidates(_repo.of(platform).games).length;
+    if (count == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.md),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              PlatformIcon(platform, size: 18),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(_keyFor(platform, _repo.of(platform).username!),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleSmall),
+              ),
+            ]),
+            const SizedBox(height: AppSpacing.xs),
+            Text(l10n.translate('device_scan_body').replaceAll('{n}', '$count'),
+                style: text.bodySmall?.copyWith(height: 1.4)),
+            const SizedBox(height: AppSpacing.md),
+            OutlinedButton.icon(
+              onPressed: () => _analyzeOnDevice(platform),
+              icon: const Icon(Icons.memory, size: 18),
+              label: Text(l10n.translate('device_scan_title')),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -434,8 +635,16 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
             Text(l10n.translate('details_link'),
                 style: text.labelLarge?.copyWith(color: AppColors.primary)),
           IconButton(
+            tooltip: l10n.translate('reanalyse'),
+            onPressed: _loadingStatus != null || !_canReanalyze(player)
+                ? null
+                : () => _reanalyze(player),
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+            color: AppColors.textSecondary,
+          ),
+          IconButton(
             tooltip: l10n.translate('remove'),
-            onPressed: () => setState(() => _players.remove(player)),
+            onPressed: () => _removePlayer(player),
             icon: const Icon(Icons.close_rounded,
                 color: AppColors.textSecondary, size: 20),
           ),

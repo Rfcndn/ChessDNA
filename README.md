@@ -8,10 +8,14 @@ playstyle:
   based on 12 style parameters measured from your games. Works for both
   platforms, entirely on the device.
 - **Piece DNA**: how well you handle each piece, from engine evaluations
-  (Lichess-analysed games), normalised against your own play in each game
+  (Lichess-analysed games, or an analysis with the built-in engine on the
+  device, which also covers Chess.com), normalised against your own play in each game
   phase. Plus fun stats: Gladiator, Victim, Marathoner and more.
-- **All your games in one place**: Lichess and Chess.com games, ratings and
-  weekly activity, with a replay board and built-in Stockfish analysis.
+- **Statistics**: rating history, results by colour, opening, opponent
+  strength, time control and time of day, streaks.
+- **All your games in one place**: Lichess and Chess.com games with search and
+  filters, and a review board with built-in Stockfish analysis: accuracy,
+  mistakes with the better move, side lines, PGN export.
 
 _Türkçe_: ChessDNA, Lichess ve Chess.com oyunlarından oyun tarzını çıkarır:
 sana benzeyen büyükustaları, taş bazlı güç haritanı ve tüm oyunlarını tek
@@ -54,7 +58,7 @@ Only derived statistics are shipped; no games are bundled.
 | `lib/calculation.dart` | Piece DNA: win-chance accuracy per piece and phase |
 | `lib/dna/` | Style DNA: feature extraction, grandmaster matching |
 | `lib/services/` | Lichess / Chess.com clients, game repository, storage, Stockfish |
-| `lib/pages/` | Dashboard, games list, replay, DNA tabs, about |
+| `lib/pages/` | Dashboard, games list, statistics, review, DNA tabs, settings, about |
 | `tool/` | Grandmaster profile builder |
 | `docs/` | Privacy policy (GitHub Pages) |
 | `fastlane/metadata/android/` | Google Play listing texts and graphics |

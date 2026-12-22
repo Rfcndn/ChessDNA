@@ -14,13 +14,14 @@ class PlatformIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isLichess = platform == GamePlatform.lichess;
-    return Text(
+    return ExcludeSemantics(
+        child: Text(
       isLichess ? '♞' : '♟',
       style: TextStyle(
         fontSize: size,
         height: 1.0,
         color: color ?? (isLichess ? Colors.white : AppColors.chessCom),
       ),
-    );
+    ));
   }
 }

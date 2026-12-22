@@ -3,13 +3,19 @@ Which grandmaster do you play like?
 ChessDNA reads your Lichess and Chess.com games and reveals your playstyle.
 
 ♟ STYLE DNA
-12 parameters such as sharpness, prophylaxis, knight outposts and rook activity classify you as an Aggressive Tactician, Positional Strategist, Defensive Master, Endgame Virtuoso or Universal Player, and show the grandmasters whose habits are closest to yours. Share the result as a card with one tap.
+12 parameters such as sharpness, prophylaxis, knight outposts and rook activity classify you as an Aggressive Tactician, Positional Strategist, Defensive Master, Endgame Virtuoso or Universal Player, and show the grandmasters whose habits are closest to yours. Compare your habits with theirs side by side, and share the result as a card with one tap.
 
 ♞ PIECE DNA
-Your computer-analysed Lichess games show which pieces you play best and worst. Fun stats like Gladiator, Victim and Marathoner.
+See which pieces you play best and worst, from computer-analysed Lichess games or, for Chess.com too, from an analysis on your own device. Fun stats like Gladiator, Victim and Marathoner.
 
 ♜ ALL YOUR GAMES IN ONE PLACE
-Lichess and Chess.com games, ratings and weekly activity together. Replay your games with the built-in Stockfish engine.
+Lichess and Chess.com games together. Search by opponent or opening and filter by result, colour and time control.
+
+♛ STATISTICS
+Rating history, results by colour, opening, opponent strength and time of day, streaks and your best win.
+
+♚ GAME REVIEW
+The built-in Stockfish engine finds mistakes, shows the better move and rates the accuracy of both players. Try your own ideas on the board, copy the PGN or open the game online.
 
 ✓ No sign-up, just your username
 ✓ No ads, no tracking; your data stays on your device

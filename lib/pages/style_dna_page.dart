@@ -4,12 +4,14 @@ import '../dna/style_dna_service.dart';
 import '../dna/style_features.dart';
 import '../dna/style_matcher.dart';
 import '../l10n/app_localizations.dart';
+import '../models/game_stats.dart';
 import '../services/api_client.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
-import '../widgets/platform_icon.dart';
+import '../widgets/connect_prompt.dart';
+import '../widgets/gm_compare_sheet.dart';
 import '../widgets/style_share_card.dart';
 import 'style_share_page.dart';
 
@@ -28,29 +30,29 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
   /// null = all connected accounts combined.
   GamePlatform? _source;
 
-  String? _resultKey;
-  Future<StyleResult?>? _result;
+  /// Time control the style is read from.
+  String _speed = 'all';
 
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
 
   List<GamePlatform> get _connected =>
       GamePlatform.values.where((p) => _repo.of(p).isConnected).toList();
 
-  /// Recomputes only when the selected games actually changed.
-  Future<StyleResult?> _resultFor(List<GamePlatform> platforms) {
-    final key = platforms.map((p) {
-      final s = _repo.of(p);
-      return '${p.name}:${s.username}:${s.games.length}:${s.games.isEmpty ? '' : s.games.first['id']}';
-    }).join('|');
-    if (key != _resultKey || _result == null) {
-      _resultKey = key;
-      _result = StyleDnaService.instance.analyze([
+  /// Kept by the service until the selected games change.
+  Future<StyleResult?> _resultFor(List<GamePlatform> platforms) =>
+      StyleDnaService.instance.analyzeCached([
         for (final p in platforms)
-          (username: _repo.of(p).username!, games: _repo.of(p).games),
+          (
+            username: _repo.of(p).username!,
+            games: _speed == 'all'
+                ? _repo.of(p).games
+                : _repo
+                    .of(p)
+                    .games
+                    .where((g) => GameStats.matchesSpeed(g, _speed))
+                    .toList()
+          ),
       ]);
-    }
-    return _result!;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,8 +61,9 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
       builder: (context, _) {
         final connected = _connected;
         if (connected.isEmpty) {
-          return _message(
-              Icons.person_off, _l10n.translate('style_connect_hint'));
+          return ConnectPrompt(
+              icon: Icons.fingerprint_rounded,
+              message: _l10n.translate('style_connect_hint'));
         }
         if (_source != null && !connected.contains(_source)) _source = null;
         final platforms = _source == null ? connected : [_source!];
@@ -76,7 +79,13 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
 
         return Column(
           children: [
-            if (connected.length > 1) _sourceSelector(connected),
+            GameFilterBar(
+              connected: connected,
+              platform: _source,
+              onPlatform: (p) => setState(() => _source = p),
+              speed: _speed,
+              onSpeed: (s) => setState(() => _speed = s),
+            ),
             Expanded(
               child: loading
                   ? const Center(
@@ -106,7 +115,9 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                               return _message(
                                   Icons.hourglass_empty,
                                   _l10n
-                                      .translate('style_not_enough_games')
+                                      .translate(_speed == 'all'
+                                          ? 'style_not_enough_games'
+                                          : 'style_not_enough_filtered')
                                       .replaceAll('{n}',
                                           '${StyleDnaService.minGames}'));
                             }
@@ -117,32 +128,6 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
           ],
         );
       },
-    );
-  }
-
-  Widget _sourceSelector(List<GamePlatform> connected) {
-    return SizedBox(
-      height: 52,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-        children: [
-          AppChip(
-            selected: _source == null,
-            label: _l10n.translate('style_all_accounts'),
-            onTap: () => setState(() => _source = null),
-          ),
-          for (final p in connected)
-            AppChip(
-              selected: _source == p,
-              label: p.label,
-              leading: PlatformIcon(p,
-                  size: 15, color: _source == p ? Colors.black : null),
-              onTap: () => setState(() => _source = p),
-            ),
-        ],
-      ),
     );
   }
 
@@ -191,8 +176,12 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                 color: AppColors.textPrimary,
                 fontSize: 16,
                 fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(_l10n.translate('gm_tap_hint'),
+            style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 12),
-        for (int i = 0; i < r.matches.length; i++) _gmCard(i + 1, r.matches[i]),
+        for (int i = 0; i < r.matches.length; i++)
+          _gmCard(r, i + 1, r.matches[i]),
         if (r.matches.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 8),
@@ -208,7 +197,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 24),
           child: Text(_l10n.translate('style_similarity_note'),
-              style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 12)),
         ),
         Text(_l10n.translate('style_parameters'),
             style: const TextStyle(
@@ -217,16 +207,19 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         Text(_l10n.translate('style_parameters_hint'),
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(height: 4),
         Text(_l10n.translate('style_time_control_note'),
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(height: 12),
         for (int i = 0; i < styleFeatureNames.length; i++)
           _featureRow(styleFeatureNames[i], r.percentiles[i]),
         const SizedBox(height: 16),
         Text(_l10n.translate('style_data_source'),
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+            style:
+                const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
       ],
     );
   }
@@ -276,7 +269,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
               _l10n
                   .translate('style_based_on')
                   .replaceAll('{n}', '${r.features.gamesAnalyzed}'),
-              style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+              style: const TextStyle(
+                  color: AppColors.textSecondary, fontSize: 12)),
           if (r.lowConfidence) ...[
             const SizedBox(height: 6),
             Row(children: [
@@ -298,13 +292,16 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
     );
   }
 
-  Widget _gmCard(int rank, GmMatch m) {
+  Widget _gmCard(StyleResult r, int rank, GmMatch m) {
     final color = styleColors[m.gm.style]!;
     final percent = formatSimilarity(context, m.similarity);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: AppCard(
         padding: const EdgeInsets.all(14),
+        onTap: m.percentiles.isEmpty
+            ? null
+            : () => GmCompareSheet.show(context, r, m),
         child: Row(
           children: [
             CircleAvatar(
@@ -330,8 +327,10 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                   Row(children: [
                     Icon(styleIcons[m.gm.style], size: 14, color: color),
                     const SizedBox(width: 4),
-                    Text(_l10n.translate('style_${m.gm.style.name}'),
-                        style: TextStyle(color: color, fontSize: 12)),
+                    Flexible(
+                      child: Text(_l10n.translate('style_${m.gm.style.name}'),
+                          style: TextStyle(color: color, fontSize: 12)),
+                    ),
                   ]),
                   const SizedBox(height: 8),
                   ClipRRect(
@@ -354,6 +353,8 @@ class _StyleDnaPageState extends State<StyleDnaPage> {
                     color: Colors.white,
                     fontSize: 18,
                     fontWeight: FontWeight.bold)),
+            const Icon(Icons.chevron_right,
+                color: AppColors.textMuted, size: 20),
           ],
         ),
       ),

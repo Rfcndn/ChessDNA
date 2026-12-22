@@ -42,6 +42,18 @@ class GameView {
   DateTime get createdAt => DateTime.fromMillisecondsSinceEpoch(
       (game['createdAt'] as num?)?.toInt() ?? 0);
 
+  /// Opening name, when the platform knows it.
+  String? get openingName {
+    final opening = game['opening'];
+    return opening is Map ? opening['name']?.toString() : null;
+  }
+
+  /// True when the platform already analysed the game with an engine.
+  bool get isAnalysed {
+    final analysis = game['analysis'];
+    return analysis is List && analysis.isNotEmpty;
+  }
+
   /// bullet / blitz / rapid / classical / daily / unknown
   String get speed =>
       (game['perf'] ?? game['speed'] ?? 'unknown').toString().toLowerCase();

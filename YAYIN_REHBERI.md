@@ -6,7 +6,7 @@ Son denetim: 10 Aralık 2026, sürüm `1.0.0+1`, paket adı `com.chessdna.app`.
 
 | Konu | Durum |
 | --- | --- |
-| Kod kalitesi | `flutter analyze` temiz, 69 test geçiyor (mantık, ağ katmanı, ana ekranlar ve paylaşım kartı) |
+| Kod kalitesi | `flutter analyze` temiz, 123 test geçiyor (mantık, ağ katmanı, ana ekranlar ve paylaşım kartı) |
 | Sürüm paketi | `flutter build appbundle --release` → `build/app/outputs/bundle/release/app-release.aab` (63 MB; kullanıcıya inen boyut cihaz başına yaklaşık 12 MB) |
 | İmza | Yükleme anahtarı `android/app/upload-keystore.jks`, sertifika 2054'e kadar geçerli |
 | Play teknik şartları | Hedef API 36, en düşük API 24, yerel kütüphaneler 16 KB sayfa hizalı |

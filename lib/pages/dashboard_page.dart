@@ -3,7 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../dna/style_dna_service.dart';
+import '../dna/style_matcher.dart';
 import '../l10n/app_localizations.dart';
+import '../models/game_stats.dart';
 import '../models/game_view.dart';
 import '../services/api_client.dart';
 import '../services/game_repository.dart';
@@ -12,12 +15,16 @@ import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 import '../widgets/connect_dialog.dart';
 import '../widgets/platform_icon.dart';
+import '../widgets/style_share_card.dart';
 import 'game_replay_page.dart';
 
 /// Home tab: connected accounts with ratings, the latest game, activity of
 /// the last seven days.
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key});
+  final VoidCallback? onOpenStats;
+  final VoidCallback? onOpenDna;
+
+  const DashboardPage({super.key, this.onOpenStats, this.onOpenDna});
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -55,7 +62,38 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  Future<void> _refresh(GamePlatform platform) async {
+    try {
+      final added = await _repo.refresh(platform);
+      if (!mounted) return;
+      _showMessage(added > 0
+          ? '$added ${_l10n.translate('new_games')}'
+          : _l10n.translate('up_to_date'));
+    } on AppException catch (e) {
+      if (mounted) _showError(e);
+    }
+  }
+
   Future<void> _disconnect(GamePlatform platform) async {
+    String text(String key) =>
+        _l10n.translate(key).replaceAll('{platform}', platform.label);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(text('disconnect_title')),
+        content: Text(text('disconnect_body')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(text('cancel'))),
+          TextButton(
+              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(text('disconnect'))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     await _repo.disconnect(platform);
     if (!mounted) return;
     _showMessage(_l10n
@@ -63,33 +101,8 @@ class _DashboardPageState extends State<DashboardPage> {
         .replaceAll('{platform}', platform.label));
   }
 
-  Future<void> _showConnectDialog(GamePlatform platform) => showDialog<void>(
-        context: context,
-        builder: (_) => ConnectDialog(
-          platform: platform,
-          onConnect: (username, onValidated) async {
-            bool validated = false;
-            try {
-              await _repo.connect(platform, username, onValidated: () {
-                validated = true;
-                onValidated();
-              });
-            } on AppException catch (e) {
-              // Before validation the dialog shows the error itself; after
-              // it the dialog is gone, so report it here.
-              if (!validated) rethrow;
-              if (mounted) _showError(e);
-            }
-          },
-        ),
-      );
-
-  void _showError(AppException e) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_l10n.translate(e.l10nKey),
-            style: const TextStyle(color: Colors.black)),
-        backgroundColor: AppColors.error));
-  }
+  void _showError(AppException e) =>
+      showErrorSnackBar(context, _l10n.translate(e.l10nKey));
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
@@ -129,16 +142,8 @@ class _DashboardPageState extends State<DashboardPage> {
                 const SizedBox(height: AppSpacing.xl),
               ],
               SectionHeader(_l10n.translate('accounts_scores')),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: _buildAccountCard(GamePlatform.lichess)),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(child: _buildAccountCard(GamePlatform.chessCom)),
-                  ],
-                ),
-              ),
+              _buildAccounts(),
+              if (_connectedWithGames.isNotEmpty) _buildDnaTeaser(),
               if (latest != null) ...[
                 const SizedBox(height: AppSpacing.xl),
                 SectionHeader(_l10n.translate('latest_game')),
@@ -149,6 +154,84 @@ class _DashboardPageState extends State<DashboardPage> {
                 _buildActivity(),
               ],
             ],
+          ),
+        );
+      },
+    );
+  }
+
+  List<GamePlatform> get _connectedWithGames => GamePlatform.values
+      .where((p) => _repo.of(p).isConnected && _repo.of(p).games.isNotEmpty)
+      .toList();
+
+  /// Side by side, or one above the other when the cards would get too
+  /// narrow for three ratings.
+  Widget _buildAccounts() => LayoutBuilder(builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        if (constraints.maxWidth / scale < 310) {
+          return Column(children: [
+            for (final p in GamePlatform.values) ...[
+              if (p != GamePlatform.values.first)
+                const SizedBox(height: AppSpacing.md),
+              IntrinsicHeight(child: _buildAccountCard(p)),
+            ],
+          ]);
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _buildAccountCard(GamePlatform.lichess)),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: _buildAccountCard(GamePlatform.chessCom)),
+            ],
+          ),
+        );
+      });
+
+  /// The playstyle in one line; leads to the DNA tab. Absent until there are
+  /// enough games.
+  Widget _buildDnaTeaser() {
+    final text = Theme.of(context).textTheme;
+    return FutureBuilder<StyleResult?>(
+      future: StyleDnaService.instance.analyzeCached([
+        for (final p in GamePlatform.values)
+          if (_repo.of(p).isConnected)
+            (username: _repo.of(p).username!, games: _repo.of(p).games),
+      ]),
+      builder: (context, snap) {
+        final result = snap.data;
+        if (result == null) return const SizedBox.shrink();
+        final color = styleColors[result.style]!;
+        final closest = result.matches.firstOrNull;
+        return Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.md),
+          child: AppCard(
+            onTap: widget.onOpenDna,
+            color: Color.alphaBlend(
+                color.withValues(alpha: 0.08), AppColors.surface),
+            borderColor: color.withValues(alpha: 0.4),
+            child: Row(children: [
+              Icon(styleIcons[result.style], color: color, size: 32),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_l10n.translate('style_your_style'),
+                        style: text.bodySmall),
+                    Text(_l10n.translate('style_${result.style.name}'),
+                        style: text.titleMedium?.copyWith(color: color)),
+                    if (closest != null)
+                      Text(
+                          _l10n.translate('closest_to').replaceAll('{gm}',
+                              '${closest.gm.name} (${formatSimilarity(context, closest.similarity)})'),
+                          style: text.bodySmall),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.textMuted),
+            ]),
           ),
         );
       },
@@ -179,7 +262,8 @@ class _DashboardPageState extends State<DashboardPage> {
 
     if (username == null) {
       return AppCard(
-        onTap: state.loading ? null : () => _showConnectDialog(platform),
+        onTap:
+            state.loading ? null : () => showConnectDialog(context, platform),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -246,12 +330,29 @@ class _DashboardPageState extends State<DashboardPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(username,
+                Text(state.profile?['username']?.toString() ?? username,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: text.titleMedium),
                 const SizedBox(height: AppSpacing.md),
                 _buildRatingRow(state.profile, platform),
+                if (state.error != null && !state.loading)
+                  InkWell(
+                    onTap: () => _refresh(platform),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.md),
+                      child: Row(children: [
+                        const Icon(Icons.cloud_off,
+                            size: 16, color: AppColors.warning),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(_l10n.translate('retry'),
+                              style: text.bodySmall
+                                  ?.copyWith(color: AppColors.warning)),
+                        ),
+                      ]),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -285,12 +386,9 @@ class _DashboardPageState extends State<DashboardPage> {
         onSelected: (value) {
           switch (value) {
             case 'refresh':
-              _repo.refresh(platform).catchError((Object e) {
-                if (e is AppException && mounted) _showError(e);
-                return 0;
-              });
+              _refresh(platform);
             case 'change_account':
-              _showConnectDialog(platform);
+              showConnectDialog(context, platform);
             case 'disconnect':
               _disconnect(platform);
           }
@@ -420,6 +518,13 @@ class _DashboardPageState extends State<DashboardPage> {
     final total = days.fold<int>(0, (sum, d) => sum + d.games);
     final seconds = days.fold<int>(0, (sum, d) => sum + d.seconds);
     final peak = days.fold<int>(1, (m, d) => math.max(m, d.games));
+    final week = Record();
+    for (final d in days) {
+      week
+        ..wins += d.record.wins
+        ..draws += d.record.draws
+        ..losses += d.record.losses;
+    }
     final dayFormat = DateFormat.E(_locale);
     const barHeight = 72.0;
 
@@ -435,6 +540,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   style: text.bodySmall),
         ),
         AppCard(
+          onTap: widget.onOpenStats,
           child: total == 0
               ? Container(
                   width: double.infinity,
@@ -443,52 +549,86 @@ class _DashboardPageState extends State<DashboardPage> {
                       style: text.bodyMedium
                           ?.copyWith(color: AppColors.textSecondary)),
                 )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (int i = 0; i < days.length; i++)
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(days[i].games > 0 ? '${days[i].games}' : '',
-                                maxLines: 1,
-                                style: text.labelSmall
-                                    ?.copyWith(fontFeatures: AppTheme.tabular)),
-                            const SizedBox(height: 4),
-                            Container(
-                              width: 14,
-                              height: days[i].games == 0
-                                  ? 3
-                                  : math.max(
-                                      6, barHeight * days[i].games / peak),
-                              decoration: BoxDecoration(
-                                color: days[i].games > 0
-                                    ? AppColors.primary
-                                    : AppColors.outline,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(dayFormat.format(days[i].day),
+              : Column(children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (int i = 0; i < days.length; i++)
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(days[i].games > 0 ? '${days[i].games}' : '',
                                   maxLines: 1,
                                   style: text.labelSmall?.copyWith(
-                                      // Today stands out.
-                                      color: i == days.length - 1
-                                          ? AppColors.textPrimary
-                                          : null)),
-                            ),
-                          ],
+                                      fontFeatures: AppTheme.tabular)),
+                              const SizedBox(height: 4),
+                              _dayBar(
+                                  days[i].record,
+                                  days[i].games == 0
+                                      ? 3
+                                      : math.max(
+                                          6, barHeight * days[i].games / peak)),
+                              const SizedBox(height: AppSpacing.sm),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(dayFormat.format(days[i].day),
+                                    maxLines: 1,
+                                    style: text.labelSmall?.copyWith(
+                                        // Today stands out.
+                                        color: i == days.length - 1
+                                            ? AppColors.textPrimary
+                                            : null)),
+                              ),
+                            ],
+                          ),
                         ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Row(children: [
+                    Expanded(
+                      child: Text(_l10n.record(week), style: text.bodySmall),
+                    ),
+                    if (widget.onOpenStats != null) ...[
+                      Expanded(
+                        child: Text(_l10n.translate('see_stats'),
+                            textAlign: TextAlign.end,
+                            style: text.labelLarge
+                                ?.copyWith(color: AppColors.primary)),
                       ),
-                  ],
-                ),
+                      const Icon(Icons.chevron_right,
+                          size: 18, color: AppColors.primary),
+                    ],
+                  ]),
+                ]),
         ),
       ],
     );
   }
+
+  /// A day's games stacked by result: wins at the bottom.
+  Widget _dayBar(Record record, double height) => ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          width: 14,
+          height: height,
+          child: record.total == 0
+              ? const ColoredBox(color: AppColors.outline)
+              : Column(children: [
+                  for (final (count, color) in [
+                    (record.losses, AppColors.error),
+                    (record.draws, AppColors.textMuted),
+                    (record.wins, AppColors.success),
+                  ])
+                    if (count > 0)
+                      Expanded(
+                          flex: count,
+                          child: ColoredBox(
+                              color: color, child: const SizedBox.expand())),
+                ]),
+        ),
+      );
 
   String _formatDuration(int seconds) {
     final mins = seconds ~/ 60;

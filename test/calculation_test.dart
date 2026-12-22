@@ -250,4 +250,25 @@ void main() {
         PieceStrengthData.deviationOfChartValue(relative[3], absolute: false),
         closeTo(-4, 1e-9));
   });
+
+  test('a draw by timeout is not a loss on time', () {
+    Map<String, dynamic> flagged(String? winner) => {
+          'id': '$winner',
+          'moves': 'e4 e5',
+          'status': 'outoftime',
+          if (winner != null) 'winner': winner,
+          'players': {
+            'white': {
+              'user': {'name': 'me'}
+            },
+            'black': {
+              'user': {'name': 'them'}
+            },
+          },
+        };
+    final result = ChessValueCalculator.calculate(ChessCalculation()
+        .processGames([flagged(null), flagged('black')], 'me'));
+    expect(result.stats.lossesByFlag, 1);
+    expect(result.stats.winsByFlag, 0);
+  });
 }

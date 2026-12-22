@@ -231,4 +231,64 @@ void main() {
     await restored.disconnect(GamePlatform.lichess);
     expect(storage.profiles, isEmpty);
   });
+
+  group('refresh after many new games', () {
+    late FakeLichess lichess;
+    late MemoryStorage storage;
+    late GameRepository repo;
+
+    /// Games with creation times [newest] down to [oldest].
+    List<Map<String, dynamic>> run(int newest, int oldest) =>
+        [for (int i = newest; i >= oldest; i--) game('g$i', i)];
+    List<int> times() => [
+          for (final g in repo.of(GamePlatform.lichess).games)
+            g['createdAt'] as int
+        ];
+
+    setUp(() async {
+      lichess = FakeLichess()..games = run(50, 1);
+      storage = MemoryStorage();
+      repo = GameRepository(
+          lichess: lichess, chessCom: FakeChessCom(), storage: storage);
+      await repo.connect(GamePlatform.lichess, 'me');
+    });
+
+    test('fetches a larger page so that no game is skipped', () async {
+      lichess.games = run(90, 1); // 40 new ones, more than one small page
+      expect(await repo.refresh(GamePlatform.lichess), 40);
+      expect(times(), [for (int i = 90; i >= 1; i--) i]);
+    });
+
+    test('starts over rather than leaving a gap', () async {
+      lichess.games = run(400, 1);
+      await repo.refresh(GamePlatform.lichess);
+      // 301..400 are loaded; 51..300 are not, so 1..50 must not be listed.
+      expect(times().first, 400);
+      expect(times().last, 301);
+      expect(repo.canLoadMore(GamePlatform.lichess), isTrue);
+    });
+  });
+
+  test('Chess.com games saved without opening names are fetched again',
+      () async {
+    final storage = MemoryStorage()..accounts['Chess.com'] = 'me';
+    storage.cache['Chess.com:me'] = [
+      for (int i = 60; i >= 1; i--) game('c$i', i)
+    ];
+    final chessCom = FakeChessCom()
+      ..games = [
+        for (int i = 60; i >= 1; i--)
+          {
+            ...game('c$i', i),
+            'opening': {'name': 'Ruy Lopez'}
+          }
+      ];
+    final repo = GameRepository(
+        lichess: FakeLichess(), chessCom: chessCom, storage: storage);
+    await repo.init();
+    final games = repo.of(GamePlatform.chessCom).games;
+    expect(games, hasLength(60));
+    expect(games.every((g) => g['opening'] != null), isTrue);
+    expect(storage.cache['Chess.com:me']!.last['opening'], isNotNull);
+  });
 }

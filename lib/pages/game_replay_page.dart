@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:chess/chess.dart' as chess_lib;
 import 'package:chess_vectors_flutter/chess_vectors_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:math' as math;
 import '../calculation.dart';
 import '../services/stockfish_service.dart';
@@ -11,7 +13,12 @@ import '../widgets/evaluation_chart.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../l10n/app_localizations.dart';
+import '../models/game_export.dart';
+import '../models/game_report.dart';
+import '../models/game_view.dart';
 import '../models/variation.dart';
+import '../services/app_settings.dart';
+import '../widgets/app_ui.dart';
 
 class GameReplayPage extends StatefulWidget {
   final Map<String, dynamic> gameData;
@@ -127,7 +134,19 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   final List<PieceDisplayState> _animatedPieces = [];
 
-  final Map<int, Color> _moveColors = {};
+  /// Pieces created so far; numbers their ids.
+  int _pieceCount = 0;
+
+  /// Errors by move index: from the engine where it has judged the move,
+  /// otherwise from Lichess.
+  final Map<int, MoveQuality> _quality = {};
+  final Map<int, MoveQuality> _serverQuality = {};
+
+  /// Accuracy of both sides, once every position is evaluated.
+  GameReport? _report;
+
+  /// Steps through the game while playing.
+  Timer? _autoplay;
 
   // Interaction State
   int? _selectedSquare;
@@ -138,7 +157,6 @@ class _GameReplayPageState extends State<GameReplayPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initGame();
-    _initStockfish();
     _loadLocalAnalysis();
   }
 
@@ -149,6 +167,7 @@ class _GameReplayPageState extends State<GameReplayPage>
       _analyzeCurrentPosition();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      if (_autoplay != null) setState(_stopAutoplay);
       _pauseEngine();
     }
   }
@@ -170,9 +189,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     if (!mounted || cached.isEmpty) return;
     setState(() {
       _cachedAnalysis.addAll(cached);
-      for (final idx in cached.keys) {
-        _classifyMove(idx);
-      }
+      _judge();
     });
   }
 
@@ -197,6 +214,7 @@ class _GameReplayPageState extends State<GameReplayPage>
     WidgetsBinding.instance.removeObserver(this);
     _debounceTimer?.cancel();
     _saveTimer?.cancel();
+    _autoplay?.cancel();
     _analysisQueue.clear();
     _stockfishService.detach(_engineOwner);
     _saveAnalysis();
@@ -205,14 +223,22 @@ class _GameReplayPageState extends State<GameReplayPage>
     super.dispose();
   }
 
-  Future<void> _initStockfish() async {
-    await _stockfishService.init();
-    if (!mounted) return;
+  /// Starts the engine for this page; it runs only once somebody asks for an
+  /// analysis.
+  Future<void> _startEngine() async {
+    final ready = await _stockfishService.init();
+    if (!mounted || !_isLiveAnalysis) return;
+    if (!ready) {
+      setState(() => _isLiveAnalysis = false);
+      showErrorSnackBar(
+          context, AppLocalizations.of(context)!.translate('engine_failed'));
+      return;
+    }
     _stockfishService.attach(
       _engineOwner,
       EngineListener(onInfo: _onEngineInfo, onBestMove: _onEngineBestMove),
     );
-    if (_isLiveAnalysis) _analyzeCurrentPosition();
+    _analyzeCurrentPosition();
   }
 
   String? _fenAt(int index) {
@@ -258,8 +284,7 @@ class _GameReplayPageState extends State<GameReplayPage>
       };
       setState(() {
         _cachedAnalysis[index] = entry;
-        _classifyMove(index);
-        _classifyMove(index + 1);
+        if (!Variation.isKey(index)) _judge();
       });
       if (index == _posKey && _isLiveAnalysis) {
         _live.value = _LiveEval.fromCache(entry);
@@ -289,7 +314,7 @@ class _GameReplayPageState extends State<GameReplayPage>
   }
 
   void _processNextBatch() {
-    if (!mounted || !_isLiveAnalysis) return;
+    if (!mounted || !_isLiveAnalysis || !_stockfishService.isReady) return;
 
     while (_analysisQueue.isNotEmpty) {
       final next = _analysisQueue.first;
@@ -335,22 +360,24 @@ class _GameReplayPageState extends State<GameReplayPage>
       if (_isLiveAnalysis) _analyzeCurrentPosition();
     });
 
-    if (widget.gameData['analysis'] != null) {
-      _analysis = widget.gameData['analysis'];
-      _precomputeMoveColors();
+    final analysis = widget.gameData['analysis'];
+    if (analysis is List && analysis.isNotEmpty) {
+      _analysis = List.of(analysis);
+      _completeMate();
+      _readServerJudgments();
     }
+    _judge();
 
     if (widget.gameData['clocks'] != null &&
         widget.gameData['clocks'] is List) {
       _clocks = widget.gameData['clocks'];
     }
 
-    final whiteUserName =
-        widget.gameData['players']?['white']?['user']?['name'];
-    if (whiteUserName != null) {
-      _isWhiteOrientation = whiteUserName.toString().trim().toLowerCase() ==
-          widget.currentUsername.trim().toLowerCase();
-    }
+    // The user sits at the bottom; White does in somebody else's game.
+    final view = GameView(widget.gameData);
+    _isWhiteOrientation = view.isWhite(widget.currentUsername) ||
+        view.rawName('black')?.trim().toLowerCase() !=
+            widget.currentUsername.trim().toLowerCase();
 
     _initializeAnimatedPieces();
   }
@@ -437,11 +464,8 @@ class _GameReplayPageState extends State<GameReplayPage>
         // Consume one available piece of same type (FIFO)
         t['matchedID'] = candidates.removeAt(0).id;
       } else {
-        // New Piece (e.g. Promotion spawn, or fresh init)
-        // Generate unique ID.
-        // We can use a combination of type + random or timestamp
-        t['matchedID'] =
-            "${key}_${DateTime.now().microsecondsSinceEpoch}_${math.Random().nextInt(1000)}";
+        // A new piece: promoted, or the first time the board is set up.
+        t['matchedID'] = '${key}_${_pieceCount++}';
       }
     }
 
@@ -457,21 +481,129 @@ class _GameReplayPageState extends State<GameReplayPage>
         id: id, type: type, isWhite: isWhite, rank: rank, file: file));
   }
 
-  void _precomputeMoveColors() {
+  bool get _whiteStarts => _whiteToMove(_baseFen);
+  bool _isWhiteMove(int index) => index.isEven == _whiteStarts;
+
+  /// Lichess sends no evaluation for a mated position; without one the last
+  /// move would look like it threw the game away.
+  void _completeMate() {
+    final winner = widget.gameData['winner'];
+    if (widget.gameData['status'] != 'mate' || winner == null) return;
+    final last = _movesSan.length - 1;
+    final mated = {
+      'mate': 0,
+      'eval': winner == 'white' ? _matedCp : -_matedCp,
+    };
+    if (_analysis.length == last) {
+      _analysis.add(mated);
+    } else if (_analysis.length == last + 1 &&
+        winChanceOf(_analysis[last]) == null) {
+      _analysis[last] = mated;
+    }
+  }
+
+  void _readServerJudgments() {
     for (int i = 0; i < _analysis.length; i++) {
       final item = _analysis[i];
-      if (item is Map && item.containsKey('judgment')) {
-        final judgment = item['judgment'];
-        final String name = judgment['name'].toString().toLowerCase();
+      final judgment = item is Map ? item['judgment'] : null;
+      if (judgment is! Map) continue;
+      final quality = MoveQuality.values
+          .asNameMap()[judgment['name'].toString().toLowerCase()];
+      if (quality != null) _serverQuality[i] = quality;
+    }
+  }
 
-        if (name == 'blunder') {
-          _moveColors[i] = AppColors.error.withValues(alpha: 0.8);
-        } else if (name == 'mistake') {
-          _moveColors[i] = Colors.deepOrangeAccent.withValues(alpha: 0.8);
-        } else if (name == 'inaccuracy') {
-          _moveColors[i] = Colors.orange.withValues(alpha: 0.6);
+  /// Refreshes [_quality] and [_report] after new evaluations.
+  void _judge() {
+    final local = judgeMoves(_cachedAnalysis, _movesSan.length,
+        whiteStarts: _whiteStarts);
+    _quality.clear();
+    for (int i = 0; i < _movesSan.length; i++) {
+      final judgedHere =
+          _cachedAnalysis.containsKey(i) && _cachedAnalysis.containsKey(i - 1);
+      final quality = judgedHere ? local[i] : _serverQuality[i];
+      if (quality != null) _quality[i] = quality;
+    }
+
+    // One source for the whole game: the two engines do not agree closely
+    // enough to be mixed.
+    final endsInMate = widget.gameData['status'] == 'mate';
+    GameReport? report(Map<int, dynamic> evals) =>
+        buildReport(evals, _movesSan.length,
+            whiteStarts: _whiteStarts, endsInMate: endsInMate);
+    _report = report(_cachedAnalysis) ?? report(_analysis.asMap());
+  }
+
+  /// The move that should have been played instead of move [index].
+  String? _betterMove(int index) {
+    final fen = _fenAt(index - 1);
+    if (fen == null) return null;
+    final server = index < _analysis.length ? _analysis[index] : null;
+    final best = _cachedAnalysis[index - 1]?['bestMove'] ??
+        (server is Map ? server['best'] : null);
+    final san = uciToSan(fen, best?.toString());
+    return san == _movesSan[index] ? null : san;
+  }
+
+  /// "12. Nf3" or "12… Nf6"
+  String _moveLabel(int index) {
+    final ply = index + (_whiteStarts ? 0 : 1);
+    return '${ply ~/ 2 + 1}${ply.isEven ? '.' : '…'} ${_movesSan[index]}';
+  }
+
+  /// Index of the next error after the current move, wrapping around.
+  int? get _nextMistake {
+    if (_quality.isEmpty) return null;
+    final sorted = _quality.keys.toList()..sort();
+    return sorted.firstWhere((i) => i > _currentMoveIndex,
+        orElse: () => sorted.first);
+  }
+
+  void _toggleAutoplay() {
+    if (_autoplay != null) {
+      setState(_stopAutoplay);
+      return;
+    }
+    setState(() {
+      _autoplay = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+        if (_inVariation || _currentMoveIndex >= _movesSan.length - 1) {
+          setState(_stopAutoplay);
+        } else {
+          _nextMove();
         }
-      }
+      });
+    });
+    // From the end it starts over.
+    if (_currentMoveIndex >= _movesSan.length - 1) {
+      _goTo(-1, stop: false);
+    } else {
+      _nextMove();
+    }
+  }
+
+  void _stopAutoplay() {
+    _autoplay?.cancel();
+    _autoplay = null;
+  }
+
+  Future<void> _copy(String content) async {
+    await Clipboard.setData(ClipboardData(text: content));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context)!.translate('copied'))));
+  }
+
+  Future<void> _openOnline(String url) async {
+    bool ok;
+    try {
+      ok =
+          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && mounted) {
+      showErrorSnackBar(
+          context, AppLocalizations.of(context)!.translate('open_failed'));
     }
   }
 
@@ -684,48 +816,39 @@ class _GameReplayPageState extends State<GameReplayPage>
     return ((8 - rank) * 8) + file;
   }
 
-  // --- Clock Logic ---
+  /// Time left on a side's clock at the current move.
   String _getClock(bool forWhite) {
-    if (_clocks.isEmpty) return "-:-";
-    int targetIndex = -1;
-    if (forWhite) {
-      if (_currentMoveIndex >= 0) {
-        if (_currentMoveIndex % 2 == 0) {
-          targetIndex = _currentMoveIndex;
-        } else {
-          targetIndex = _currentMoveIndex - 1;
-        }
+    // The side's own last move up to here.
+    int index = _currentMoveIndex;
+    while (index >= 0 && _isWhiteMove(index) != forWhite) {
+      index--;
+    }
+    num? centis;
+    if (index >= 0) {
+      // Some games end without a clock for the last move.
+      while (index >= _clocks.length) {
+        index -= 2;
       }
-    } else {
-      if (_currentMoveIndex >= 1) {
-        if (_currentMoveIndex % 2 != 0) {
-          targetIndex = _currentMoveIndex;
-        } else {
-          targetIndex = _currentMoveIndex - 1;
-        }
+      if (index >= 0) centis = _clocks[index] as num?;
+    }
+    if (index < 0 && _clocks.isNotEmpty) {
+      final clock = widget.gameData['clock'];
+      final initial = clock is Map ? clock['initial'] : null;
+      if (initial is num) {
+        centis = initial * 100;
+      } else {
+        // Before its first move: the time left after it is close enough.
+        final first = _isWhiteMove(0) == forWhite ? 0 : 1;
+        if (first < _clocks.length) centis = _clocks[first] as num?;
       }
     }
-    if (targetIndex < 0) {
-      if (_clocks.isNotEmpty) {
-        final val = _clocks.first;
-        if (val is int) {
-          final totalSeconds = val ~/ 100;
-          final min = totalSeconds ~/ 60;
-          final sec = totalSeconds % 60;
-          return "$min:${sec.toString().padLeft(2, '0')}";
-        }
-      }
-      return "-:-";
-    }
-    if (targetIndex >= _clocks.length) return "0:00";
-    final val = _clocks[targetIndex];
-    if (val is int) {
-      final totalSeconds = val ~/ 100;
-      final min = totalSeconds ~/ 60;
-      final sec = totalSeconds % 60;
-      return "$min:${sec.toString().padLeft(2, '0')}";
-    }
-    return "-:-";
+    if (centis == null) return '–:–';
+    final seconds = centis ~/ 100;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final hours = seconds ~/ 3600;
+    return hours > 0
+        ? '$hours:${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}'
+        : '${seconds ~/ 60}:${two(seconds % 60)}';
   }
 
   void _showLiveFromCacheOrClear() {
@@ -734,7 +857,7 @@ class _GameReplayPageState extends State<GameReplayPage>
   }
 
   void _analyzeCurrentPosition() {
-    if (!_isLiveAnalysis || !_fensReady) return;
+    if (!_isLiveAnalysis || !_fensReady || !_stockfishService.isReady) return;
     _debounceTimer?.cancel();
     _showLiveFromCacheOrClear();
 
@@ -760,49 +883,10 @@ class _GameReplayPageState extends State<GameReplayPage>
     });
   }
 
-  double _winChanceWhite(Map<String, dynamic> entry) {
-    final mate = entry['mate'] as int?;
-    if (mate != null) {
-      final whiteWins =
-          mate > 0 || (mate == 0 && ((entry['eval'] as num?) ?? 0) > 0);
-      return WinChance.fromCp(
-          whiteWins ? WinChance.cpCeiling : -WinChance.cpCeiling);
-    }
-    return WinChance.fromCp((entry['eval'] as num).round());
-  }
-
-  /// Colours the move that led to [index] from the drop in the mover's win
-  /// chance, using Lichess's thresholds. Must be called inside setState.
-  void _classifyMove(int index) {
-    if (Variation.isKey(index) || Variation.isKey(index - 1)) return;
-    final curr = _cachedAnalysis[index];
-    final prev = _cachedAnalysis[index - 1];
-    final prevFen = _fenAt(index - 1);
-    if (curr == null || prev == null || prevFen == null) return;
-    if ((curr['eval'] == null && curr['mate'] == null) ||
-        (prev['eval'] == null && prev['mate'] == null)) {
-      return;
-    }
-
-    final before = _winChanceWhite(prev);
-    final after = _winChanceWhite(curr);
-    final drop = _whiteToMove(prevFen) ? before - after : after - before;
-
-    if (drop >= 15) {
-      _moveColors[index] = AppColors.error.withValues(alpha: 0.8);
-    } else if (drop >= 10) {
-      _moveColors[index] = Colors.deepOrangeAccent.withValues(alpha: 0.8);
-    } else if (drop >= 5) {
-      _moveColors[index] = Colors.orange.withValues(alpha: 0.6);
-    } else {
-      _moveColors.remove(index);
-    }
-  }
-
   void _toggleLiveAnalysis() {
     setState(() => _isLiveAnalysis = !_isLiveAnalysis);
     if (_isLiveAnalysis) {
-      _analyzeCurrentPosition();
+      _startEngine();
     } else {
       _pauseEngine();
       _live.value = null;
@@ -822,14 +906,8 @@ class _GameReplayPageState extends State<GameReplayPage>
     return (text, WinChance.fromCp(cp.round()) / 100);
   }
 
-  String _playerName(String color) {
-    final player = widget.gameData['players']?[color];
-    final name = player?['user']?['name'];
-    if (name != null) return name.toString();
-    final aiLevel = player?['aiLevel'];
-    if (aiLevel != null) return 'Stockfish $aiLevel';
-    return AppLocalizations.of(context)!.translate('player_$color');
-  }
+  String _playerName(String color) =>
+      GameView(widget.gameData).name(color, AppLocalizations.of(context)!);
 
   /// Square index (0 = a8) -> (row, column) on screen.
   (int, int) _screenCell(int index) {
@@ -925,8 +1003,10 @@ class _GameReplayPageState extends State<GameReplayPage>
     if (lastMove != null) {
       fromIndex = _algebraicToIndex(lastMove.$1);
       toIndex = _algebraicToIndex(lastMove.$2);
-      highlightColor = (_inVariation ? null : _moveColors[_currentMoveIndex]) ??
-          Colors.yellow.withValues(alpha: 0.25);
+      final quality = _inVariation ? null : _quality[_currentMoveIndex];
+      highlightColor = quality == null
+          ? Colors.yellow.withValues(alpha: 0.25)
+          : qualityColor(quality).withValues(alpha: 0.7);
     }
 
     final l10n = AppLocalizations.of(context)!;
@@ -935,28 +1015,26 @@ class _GameReplayPageState extends State<GameReplayPage>
       appBar: AppBar(
         title: Text(l10n.translate('game_review')),
         actions: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.memory,
-                  size: 18, color: AppColors.textSecondary),
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 110),
-                child: Text(l10n.translate('live_analysis'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 13)),
-              ),
-              const SizedBox(width: 4),
-              Switch(
-                value: _isLiveAnalysis,
-                onChanged: (val) => _toggleLiveAnalysis(),
-              ),
-              const SizedBox(width: 8),
-            ],
+          IconButton(
+            tooltip: l10n.translate('live_analysis'),
+            isSelected: _isLiveAnalysis,
+            onPressed: _toggleLiveAnalysis,
+            style: IconButton.styleFrom(
+              backgroundColor: _isLiveAnalysis
+                  ? AppColors.primary.withValues(alpha: 0.18)
+                  : null,
+              foregroundColor:
+                  _isLiveAnalysis ? AppColors.primary : AppColors.textPrimary,
+            ),
+            icon: const Icon(Icons.memory),
           ),
+          IconButton(
+            tooltip: l10n.translate('flip_board'),
+            onPressed: () =>
+                setState(() => _isWhiteOrientation = !_isWhiteOrientation),
+            icon: const Icon(Icons.swap_vert_rounded),
+          ),
+          _buildMenu(l10n),
         ],
       ),
       // Everything fits on one screen: the board takes the space that the
@@ -965,7 +1043,7 @@ class _GameReplayPageState extends State<GameReplayPage>
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: _ScrollWhenShort(
-            minHeight: 520,
+            minHeight: 560,
             child: Column(
               children: [
                 _buildResultBanner(),
@@ -1005,9 +1083,18 @@ class _GameReplayPageState extends State<GameReplayPage>
                           SizedBox(
                             width: boardSize,
                             height: boardSize,
-                            child: RepaintBoundary(
-                              child: _buildBoard(
-                                  fromIndex, toIndex, highlightColor),
+                            // Swipe to step through the moves.
+                            child: GestureDetector(
+                              onHorizontalDragEnd: (details) {
+                                final v = details.primaryVelocity ?? 0;
+                                if (v.abs() < 150) return;
+                                setState(_stopAutoplay);
+                                v < 0 ? _nextMove() : _prevMove();
+                              },
+                              child: RepaintBoundary(
+                                child: _buildBoard(
+                                    fromIndex, toIndex, highlightColor),
+                              ),
                             ),
                           ),
                         ],
@@ -1019,20 +1106,7 @@ class _GameReplayPageState extends State<GameReplayPage>
                 _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
                     _isWhiteOrientation, bottomClock),
                 const SizedBox(height: AppSpacing.sm),
-                SizedBox(
-                  width: double.infinity,
-                  // Without data only a one-line hint is shown, which leaves
-                  // more room for the board on small screens.
-                  height:
-                      _analysis.isEmpty && _cachedAnalysis.isEmpty ? 32 : 64,
-                  child: EvaluationChart(
-                    // Engine results override the server analysis.
-                    analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
-                    totalMoves: _movesSan.length,
-                    currentMoveIndex: _currentMoveIndex,
-                    onMoveSelected: _goTo,
-                  ),
-                ),
+                _buildAnalysis(l10n),
                 const SizedBox(height: AppSpacing.sm),
                 _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
                 const SizedBox(height: AppSpacing.sm),
@@ -1046,9 +1120,184 @@ class _GameReplayPageState extends State<GameReplayPage>
     );
   }
 
+  /// The evaluation chart, or the button that produces it.
+  Widget _buildAnalysis(AppLocalizations l10n) {
+    if (_analysis.isEmpty && _cachedAnalysis.isEmpty) {
+      return SizedBox(
+        height: 44,
+        width: double.infinity,
+        child: _isLiveAnalysis
+            ? const Center(child: LinearProgressIndicator(minHeight: 3))
+            : OutlinedButton.icon(
+                onPressed: _movesSan.isEmpty ? null : _toggleLiveAnalysis,
+                icon: const Icon(Icons.memory, size: 18),
+                label: Text(l10n.translate('analyse_game')),
+              ),
+      );
+    }
+    final done = _cachedAnalysis.keys.where((k) => !Variation.isKey(k)).length;
+    final total = _fens.length + 1;
+    return SizedBox(
+      width: double.infinity,
+      height: 64,
+      child: Stack(children: [
+        Positioned.fill(
+          child: EvaluationChart(
+            // Engine results override the server analysis.
+            analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
+            totalMoves: _movesSan.length,
+            currentMoveIndex: _currentMoveIndex,
+            onMoveSelected: _goTo,
+            quality: _quality,
+          ),
+        ),
+        // How much of the game the engine has gone through.
+        if (_isLiveAnalysis && done < total)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: LinearProgressIndicator(
+                value: done / total,
+                minHeight: 3,
+                backgroundColor: Colors.transparent),
+          ),
+      ]),
+    );
+  }
+
+  Widget _buildMenu(AppLocalizations l10n) {
+    final url = gameUrl(widget.gameData, asBlack: !_isWhiteOrientation);
+    PopupMenuItem<VoidCallback> item(
+            IconData icon, String label, VoidCallback action) =>
+        PopupMenuItem(
+          value: action,
+          child: Row(children: [
+            Icon(icon, size: 20, color: AppColors.textPrimary),
+            const SizedBox(width: AppSpacing.md),
+            Flexible(child: Text(label)),
+          ]),
+        );
+    return PopupMenuButton<VoidCallback>(
+      tooltip: l10n.translate('more_actions'),
+      position: PopupMenuPosition.under,
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        if (_report != null)
+          item(Icons.assessment_outlined, l10n.translate('report_title'),
+              _showReport),
+        item(Icons.copy_rounded, l10n.translate('copy_pgn'),
+            () => _copy(buildPgn(widget.gameData, _movesSan))),
+        item(Icons.grid_on_rounded, l10n.translate('copy_fen'), () {
+          final fen = _fenAt(_posKey);
+          if (fen != null) _copy(fen);
+        }),
+        if (url != null)
+          item(
+              Icons.open_in_new_rounded,
+              l10n.translate('open_on').replaceAll('{platform}',
+                  url.contains('lichess.org') ? 'Lichess' : 'Chess.com'),
+              () => _openOnline(url)),
+      ],
+    );
+  }
+
+  /// Accuracy and errors of both players, with a way to every error.
+  void _showReport() {
+    final report = _report;
+    if (report == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final text = Theme.of(context).textTheme;
+    final errors = _quality.keys.toList()..sort();
+    int count(bool white, MoveQuality q) => errors
+        .where((i) => _isWhiteMove(i) == white && _quality[i] == q)
+        .length;
+
+    Widget cell(String value, {Color? color}) => Expanded(
+          flex: 2,
+          child: Text(value,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.titleSmall
+                  ?.copyWith(color: color, fontFeatures: AppTheme.tabular)),
+        );
+    Widget row(String label, String white, String black, {Color? color}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Expanded(flex: 3, child: Text(label, style: text.bodyMedium)),
+            cell(white, color: color),
+            cell(black, color: color),
+          ]),
+        );
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        maxChildSize: 0.9,
+        builder: (_, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.xl),
+          children: [
+            Text(l10n.translate('report_title'), style: text.titleLarge),
+            const SizedBox(height: AppSpacing.md),
+            row('', _playerName('white'), _playerName('black')),
+            row(
+                l10n.translate('accuracy'),
+                l10n.percent(report.white.accuracy / 100),
+                l10n.percent(report.black.accuracy / 100),
+                color: AppColors.primary),
+            for (final q in MoveQuality.values.reversed)
+              row('${l10n.translate('quality_${q.name}')} ${q.symbol}',
+                  '${count(true, q)}', '${count(false, q)}',
+                  color: qualityColor(q)),
+            const Divider(height: AppSpacing.xl),
+            Text(
+                l10n.translate(
+                    errors.isEmpty ? 'report_clean' : 'report_errors'),
+                style: text.bodySmall),
+            for (final i in errors)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: SizedBox(
+                  width: 28,
+                  child: Text(_quality[i]!.symbol,
+                      style: text.titleMedium
+                          ?.copyWith(color: qualityColor(_quality[i]!))),
+                ),
+                title: Text(_moveLabel(i), style: text.titleSmall),
+                subtitle: Text(
+                    [
+                      l10n.translate('quality_${_quality[i]!.name}'),
+                      if (_betterMove(i) case final better?)
+                        l10n
+                            .translate('better_was')
+                            .replaceAll('{move}', better),
+                    ].join(' · '),
+                    style: text.bodySmall),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _goTo(i);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Jumps to the position after move [index] of the game (-1 = start
   /// position), leaving any side line.
-  void _goTo(int index) {
+  void _goTo(int index, {bool stop = true}) {
+    if (stop && _autoplay != null) setState(_stopAutoplay);
     if (!_fensReady || _movesSan.isEmpty) return;
     final target = index.clamp(-1, _movesSan.length - 1);
     final fen = _fenAt(target);
@@ -1065,9 +1314,10 @@ class _GameReplayPageState extends State<GameReplayPage>
   /// in the accent colour so they cannot be mistaken for the game.
   Widget _buildVariationStrip() {
     final l10n = AppLocalizations.of(context)!;
-    final firstPly = _currentMoveIndex + 1; // ply of the line's first move
+    // Ply of the line's first move, counted from White's first.
+    final firstPly = _currentMoveIndex + 1 + (_whiteStarts ? 0 : 1);
     return SizedBox(
-      height: 36,
+      height: 40,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -1168,7 +1418,7 @@ class _GameReplayPageState extends State<GameReplayPage>
           .addPostFrameCallback((_) => _scrollMoveStripToCurrent());
     }
     return SizedBox(
-      height: 36,
+      height: 40,
       child: ListView.builder(
         controller: _moveStrip,
         scrollDirection: Axis.horizontal,
@@ -1176,9 +1426,9 @@ class _GameReplayPageState extends State<GameReplayPage>
         itemCount: _movesSan.length,
         itemBuilder: (context, i) {
           final selected = i == _currentMoveIndex;
-          final number = i ~/ 2 + 1;
-          final label = i.isEven ? '$number. ${_movesSan[i]}' : _movesSan[i];
-          final quality = _moveColors[i];
+          final white = _isWhiteMove(i);
+          final label = white || i == 0 ? _moveLabel(i) : _movesSan[i];
+          final quality = _quality[i];
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Material(
@@ -1190,20 +1440,20 @@ class _GameReplayPageState extends State<GameReplayPage>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (quality != null && !selected) ...[
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                            color: quality.withValues(alpha: 1),
-                            shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(label,
+                        child: Text.rich(
+                            TextSpan(text: label, children: [
+                              if (quality != null)
+                                TextSpan(
+                                    text: quality.symbol,
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: selected
+                                            ? Colors.black
+                                            : qualityColor(quality))),
+                            ]),
                             maxLines: 1,
                             style: TextStyle(
                                 fontSize: 13,
@@ -1212,7 +1462,7 @@ class _GameReplayPageState extends State<GameReplayPage>
                                     : FontWeight.w500,
                                 color: selected
                                     ? Colors.black
-                                    : i.isEven
+                                    : white
                                         ? AppColors.textPrimary
                                         : AppColors.textSecondary)),
                       ),
@@ -1234,14 +1484,21 @@ class _GameReplayPageState extends State<GameReplayPage>
     final atEnd = hasLine
         ? !_variation.canStepForward
         : _currentMoveIndex >= _movesSan.length - 1;
-    Widget button(IconData icon, String tooltipKey, VoidCallback? onPressed) =>
+    final mistake = _nextMistake;
+    // Stepping by hand ends the playback.
+    VoidCallback manual(VoidCallback step) => () {
+          setState(_stopAutoplay);
+          step();
+        };
+    Widget button(IconData icon, String tooltipKey, VoidCallback? onPressed,
+            {Color color = AppColors.textPrimary}) =>
         Expanded(
           child: IconButton(
             onPressed: onPressed,
             tooltip: l10n.translate(tooltipKey),
             icon: Icon(icon),
             iconSize: 28,
-            color: AppColors.textPrimary,
+            color: color,
             disabledColor: AppColors.textMuted,
             constraints: const BoxConstraints(minHeight: 52),
           ),
@@ -1258,9 +1515,15 @@ class _GameReplayPageState extends State<GameReplayPage>
           button(Icons.first_page_rounded, 'move_first',
               atStart ? null : () => _goTo(-1)),
           button(Icons.chevron_left_rounded, 'move_prev',
-              atStart ? null : _prevMove),
+              atStart ? null : manual(_prevMove)),
+          button(
+              _autoplay == null
+                  ? Icons.play_arrow_rounded
+                  : Icons.pause_rounded,
+              _autoplay == null ? 'play' : 'pause',
+              hasLine || _movesSan.isEmpty ? null : _toggleAutoplay),
           button(Icons.chevron_right_rounded, 'move_next',
-              atEnd ? null : _nextMove),
+              atEnd ? null : manual(_nextMove)),
           button(
               Icons.last_page_rounded,
               'move_last',
@@ -1269,6 +1532,10 @@ class _GameReplayPageState extends State<GameReplayPage>
                   : hasLine
                       ? () => _goToVariationMove(_variation.length - 1)
                       : () => _goTo(_movesSan.length - 1)),
+          if (mistake != null)
+            button(Icons.report_gmailerrorred_rounded, 'next_mistake',
+                () => _goTo(mistake),
+                color: AppColors.warning),
         ],
       ),
     );
@@ -1330,8 +1597,21 @@ class _GameReplayPageState extends State<GameReplayPage>
     );
   }
 
-  static const Color _lightSquare = Color(0xFFE9EDF0);
-  static const Color _darkSquare = Color(0xFF7D8F9C);
+  Color get _lightSquare => AppSettings.instance.board.light;
+  Color get _darkSquare => AppSettings.instance.board.dark;
+
+  /// "e4, White Knight" for screen readers.
+  String _squareLabel(int index) {
+    final l10n = AppLocalizations.of(context)!;
+    final square = _indexToAlgebraic(index);
+    final piece = _chess.get(square);
+    if (piece == null) return square;
+    final color = piece.color == chess_lib.Color.WHITE ? 'white' : 'black';
+    return '$square, ${l10n.translate('player_$color')} '
+        '${l10n.translate('piece_${piece.type.name}')}';
+  }
+
+  static final Color _legalHint = Colors.black.withValues(alpha: 0.35);
 
   Widget _buildBoard(
       int? highlightFrom, int? highlightTo, Color? highlightColor) {
@@ -1370,59 +1650,47 @@ class _GameReplayPageState extends State<GameReplayPage>
 
                 if (_selectedSquare == actualIndex) {
                   cellColor = AppColors.primary.withValues(alpha: 0.55);
-                } else if (_legalMoves.contains(actualIndex)) {
-                  final hint = AppColors.primary.withValues(alpha: 0.3);
-                  cellColor = cellColor == null
-                      ? hint
-                      : Color.alphaBlend(hint, cellColor);
                 }
+                final legal = _legalMoves.contains(actualIndex);
+                final occupied =
+                    _chess.get(_indexToAlgebraic(actualIndex)) != null;
 
-                return GestureDetector(
-                  onTap: () => _onSquareTap(actualIndex),
-                  child: Container(
-                    color: baseColor,
-                    child:
-                        cellColor != null ? Container(color: cellColor) : null,
+                return Semantics(
+                  label: _squareLabel(actualIndex),
+                  button: true,
+                  selected: _selectedSquare == actualIndex,
+                  child: GestureDetector(
+                    onTap: () => _onSquareTap(actualIndex),
+                    child: ColoredBox(
+                      color: cellColor == null
+                          ? baseColor
+                          : Color.alphaBlend(cellColor, baseColor),
+                      // Where the selected piece can go: a dot, or a ring
+                      // around a piece it can take.
+                      child: legal
+                          ? Center(
+                              child: Container(
+                                width: squareSize * (occupied ? 0.94 : 0.3),
+                                height: squareSize * (occupied ? 0.94 : 0.3),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: occupied ? null : _legalHint,
+                                  border: occupied
+                                      ? Border.all(
+                                          color: _legalHint,
+                                          width: squareSize * 0.08)
+                                      : null,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
                   ),
                 );
               },
             ),
 
-            // Layer 2: Engine best move, only while live analysis is on.
-            ValueListenableBuilder<_LiveEval?>(
-              valueListenable: _live,
-              builder: (context, live, _) {
-                final bm = _isLiveAnalysis ? live?.bestMove : null;
-                if (bm == null || !_uciMove.hasMatch(bm)) {
-                  return const SizedBox.shrink();
-                }
-                return Stack(
-                  children: [
-                    for (final square in [
-                      bm.substring(0, 2),
-                      bm.substring(2, 4)
-                    ])
-                      Builder(builder: (context) {
-                        final (row, col) =
-                            _screenCell(_algebraicToIndex(square));
-                        return Positioned(
-                          top: row * squareSize,
-                          left: col * squareSize,
-                          width: squareSize,
-                          height: squareSize,
-                          child: IgnorePointer(
-                            child: Container(
-                                color:
-                                    AppColors.success.withValues(alpha: 0.5)),
-                          ),
-                        );
-                      }),
-                  ],
-                );
-              },
-            ),
-
-            // Layer 3: Animated Pieces
+            // Layer 2: Animated Pieces
             ..._animatedPieces.map((p) {
               double top, left;
               if (_isWhiteOrientation) {
@@ -1448,6 +1716,31 @@ class _GameReplayPageState extends State<GameReplayPage>
                 )),
               );
             }),
+
+            // Layer 3: Engine best move, only while live analysis is on.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ValueListenableBuilder<_LiveEval?>(
+                  valueListenable: _live,
+                  builder: (context, live, _) {
+                    final move = _isLiveAnalysis ? live?.bestMove : null;
+                    if (move == null || !_uciMove.hasMatch(move)) {
+                      return const SizedBox.shrink();
+                    }
+                    Offset center(String square) {
+                      final (row, col) = _screenCell(_algebraicToIndex(square));
+                      return Offset(
+                          (col + 0.5) * squareSize, (row + 0.5) * squareSize);
+                    }
+
+                    return CustomPaint(
+                      painter: _ArrowPainter(center(move.substring(0, 2)),
+                          center(move.substring(2, 4)), squareSize),
+                    );
+                  },
+                ),
+              ),
+            ),
 
             // Layer 4: Coordinates, above the pieces so they stay readable.
             // Ranks in the left column, files in the bottom row; each takes
@@ -1515,17 +1808,45 @@ class _GameReplayPageState extends State<GameReplayPage>
             ],
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-              color: AppColors.surfaceHigh,
-              borderRadius: BorderRadius.circular(8)),
-          child: Text(time,
-              maxLines: 1,
-              style: text.titleSmall
-                  ?.copyWith(fontSize: 15, fontFeatures: AppTheme.tabular)),
-        ),
+        if (_report case final report?) ...[
+          const SizedBox(width: AppSpacing.sm),
+          Tooltip(
+            message: AppLocalizations.of(context)!.translate('accuracy'),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _showReport,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.gps_fixed,
+                      size: 14, color: AppColors.primary),
+                  const SizedBox(width: 4),
+                  Text(
+                      AppLocalizations.of(context)!.percent(
+                          (isWhite ? report.white : report.black).accuracy /
+                              100),
+                      style: text.titleSmall?.copyWith(
+                          color: AppColors.primary,
+                          fontFeatures: AppTheme.tabular)),
+                ]),
+              ),
+            ),
+          ),
+        ],
+        // Correspondence games have no clock.
+        if (_clocks.isNotEmpty) ...[
+          const SizedBox(width: AppSpacing.sm),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+                color: AppColors.surfaceHigh,
+                borderRadius: BorderRadius.circular(8)),
+            child: Text(time,
+                maxLines: 1,
+                style: text.titleSmall
+                    ?.copyWith(fontSize: 15, fontFeatures: AppTheme.tabular)),
+          ),
+        ],
       ],
     );
   }
@@ -1587,28 +1908,93 @@ class _GameReplayPageState extends State<GameReplayPage>
     final label =
         detailKey == null ? result : '$result · ${l10n.translate(detailKey)}';
 
+    // Under the result: the error just played, otherwise the opening.
+    final opening = GameView(widget.gameData).openingName;
+    final quality = _inVariation ? null : _quality[_currentMoveIndex];
+    String? comment;
+    if (quality != null) {
+      final better = _betterMove(_currentMoveIndex);
+      comment = [
+        '${_moveLabel(_currentMoveIndex)}${quality.symbol} '
+            '${l10n.translate('quality_${quality.name}')}',
+        if (better != null)
+          l10n.translate('better_was').replaceAll('{move}', better),
+      ].join(' · ');
+    }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
       decoration: BoxDecoration(
           color: color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(AppSpacing.radiusSmall)),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 18),
-          const SizedBox(width: AppSpacing.sm),
-          Flexible(
-            child: Text(label,
+      child: Column(children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 18),
+            const SizedBox(width: AppSpacing.sm),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: color, fontSize: 14, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+        if (opening != null || _quality.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(comment ?? opening ?? '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    color: color, fontSize: 14, fontWeight: FontWeight.w600)),
+                    fontSize: 12,
+                    fontWeight:
+                        comment == null ? FontWeight.w400 : FontWeight.w600,
+                    color: quality == null
+                        ? AppColors.textSecondary
+                        : qualityColor(quality))),
           ),
-        ],
-      ),
+      ]),
     );
   }
+}
+
+/// A translucent arrow from one square's centre to another's.
+class _ArrowPainter extends CustomPainter {
+  final Offset from;
+  final Offset to;
+  final double squareSize;
+
+  const _ArrowPainter(this.from, this.to, this.squareSize);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final delta = to - from;
+    final direction = delta / delta.distance;
+    final normal = Offset(-direction.dy, direction.dx);
+    final head = squareSize * 0.38;
+    final half = squareSize * 0.075;
+    final neck = to - direction * head;
+    final path = Path()
+      ..addPolygon([
+        from + normal * half,
+        neck + normal * half,
+        neck + normal * (head * 0.55),
+        to,
+        neck - normal * (head * 0.55),
+        neck - normal * half,
+        from - normal * half,
+      ], true);
+    canvas.drawPath(
+        path, Paint()..color = const Color(0xFF15803D).withValues(alpha: 0.75));
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter old) =>
+      old.from != from || old.to != to || old.squareSize != squareSize;
 }
 
 /// Gives [child] at least [minHeight] and scrolls when the window is shorter

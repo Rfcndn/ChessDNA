@@ -18,7 +18,11 @@ class EngineListener {
   final void Function(int requestId, EngineInfo info) onInfo;
   final void Function(int requestId, String bestMove) onBestMove;
 
-  const EngineListener({required this.onInfo, required this.onBestMove});
+  /// Called when another owner takes the engine over.
+  final VoidCallback? onLost;
+
+  const EngineListener(
+      {required this.onInfo, required this.onBestMove, this.onLost});
 }
 
 /// Shared Stockfish process. One search runs at a time; starting a new one
@@ -45,15 +49,24 @@ class StockfishService {
 
   bool get isReady => _readyCompleter?.isCompleted ?? false;
 
-  Future<void> init() async {
-    if (isReady && _stockfish != null) return;
+  /// Starts the engine if needed; false when it did not come up.
+  Future<bool> init() async {
+    if (isReady && _stockfish != null) return true;
     if (_readyCompleter != null && !_readyCompleter!.isCompleted) {
-      return _readyCompleter!.future;
+      await _readyCompleter!.future;
+      return isReady;
     }
 
     final completer = Completer<void>();
     _readyCompleter = completer;
-    _stockfish ??= Stockfish();
+    try {
+      _stockfish ??= Stockfish();
+    } catch (e) {
+      if (kDebugMode) debugPrint('[Stockfish] start failed: $e');
+      _readyCompleter = null;
+      completer.complete();
+      return false;
+    }
     _subscription ??= _stockfish!.stdout.listen(_parseOutput);
 
     // Wait for the native engine to leave the "starting" state.
@@ -76,14 +89,17 @@ class StockfishService {
       if (identical(_readyCompleter, completer)) _readyCompleter = null;
       if (!completer.isCompleted) completer.complete();
     }
+    return isReady;
   }
 
   /// Makes [owner] the receiver of engine output. Any search started by a
   /// previous owner is stopped.
   void attach(Object owner, EngineListener listener) {
+    final previous = _owner == owner ? null : _listener;
     if (_owner != owner) stop();
     _owner = owner;
     _listener = listener;
+    previous?.onLost?.call();
   }
 
   /// Releases the engine if [owner] still holds it.

@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/game_view.dart';
+import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'platform_icon.dart';
+
+/// A message in the error colour.
+void showErrorSnackBar(BuildContext context, String message) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message, style: const TextStyle(color: Colors.black)),
+        backgroundColor: AppColors.error));
 
 /// The one card style of the app: flat surface, hairline border, 16px radius.
 class AppCard extends StatelessWidget {
@@ -52,13 +61,21 @@ class SectionHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Expanded(
+          Flexible(
             child: Text(title, style: Theme.of(context).textTheme.titleMedium),
           ),
-          if (trailing != null) trailing!,
+          if (trailing != null) ...[
+            const SizedBox(width: AppSpacing.sm),
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerRight,
+                widthFactor: 1,
+                child: trailing!,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -81,10 +98,15 @@ class OutcomeBadge extends StatelessWidget {
         color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(label,
-          maxLines: 1,
-          style: TextStyle(
-              color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+      // Kept compact with a large system font: the badge shares its row with
+      // the opponent's name, which needs the space more.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: Text(label,
+            maxLines: 1,
+            style: TextStyle(
+                color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+      ),
     );
   }
 }
@@ -143,6 +165,10 @@ class AppChip extends StatelessWidget {
   final VoidCallback onTap;
   final Widget? leading;
 
+  /// Height a row of chips needs: the pill plus the margin that brings its
+  /// touch target to 48.
+  static const double rowHeight = 48;
+
   const AppChip({
     super.key,
     required this.selected,
@@ -153,9 +179,24 @@ class AppChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: AppSpacing.sm),
-      child: Material(
+    return MergeSemantics(
+      child: Semantics(
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onTap,
+          child: Padding(
+            padding:
+                const EdgeInsets.only(right: AppSpacing.sm, top: 5, bottom: 5),
+            child: _pill(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pill() => Material(
         color: selected ? AppColors.primary : AppColors.surface,
         shape: StadiumBorder(
             side: BorderSide(
@@ -180,6 +221,66 @@ class AppChip extends StatelessWidget {
             ),
           ),
         ),
+      );
+}
+
+/// One scrolling row of filters: platform choice (only with two accounts),
+/// then the time controls.
+class GameFilterBar extends StatelessWidget {
+  final List<GamePlatform> connected;
+
+  /// null = all connected accounts.
+  final GamePlatform? platform;
+  final ValueChanged<GamePlatform?> onPlatform;
+  final List<String> speeds;
+  final String speed;
+  final ValueChanged<String> onSpeed;
+
+  const GameFilterBar({
+    super.key,
+    required this.connected,
+    required this.platform,
+    required this.onPlatform,
+    this.speeds = const ['all', 'bullet', 'blitz', 'rapid', 'classical'],
+    required this.speed,
+    required this.onSpeed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return SizedBox(
+      height: AppChip.rowHeight + AppSpacing.sm,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
+        children: [
+          if (connected.length > 1) ...[
+            for (final p in connected)
+              AppChip(
+                selected: platform == p,
+                label: p.label,
+                leading: PlatformIcon(p,
+                    size: 15, color: platform == p ? Colors.black : null),
+                // Tapping the selected platform goes back to all accounts.
+                onTap: () => onPlatform(platform == p ? null : p),
+              ),
+            Container(
+              width: 1,
+              margin: const EdgeInsets.fromLTRB(4, 12, 12, 12),
+              color: AppColors.outline,
+            ),
+          ],
+          for (final s in speeds)
+            AppChip(
+              selected: speed == s,
+              label: s == 'all'
+                  ? l10n.translate('all_categories')
+                  : GameView.speedLabel(s, l10n),
+              onTap: () => onSpeed(s),
+            ),
+        ],
       ),
     );
   }

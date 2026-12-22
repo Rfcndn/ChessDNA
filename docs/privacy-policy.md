@@ -15,6 +15,7 @@ its own.
 - The Lichess and Chess.com usernames you connect.
 - A copy of your recent games and engine analyses, so the app works offline.
 - Player analyses you choose to save.
+- Your language and board colour settings.
 
 Removing an account in the app, clearing the app's data, or uninstalling the
 app deletes this information.
@@ -53,6 +54,7 @@ ChessDNA, Lichess ve Chess.com'da oynadığın oyunları analiz eden açık kayn
 - Uygulamanın çevrimdışı çalışabilmesi için son oyunlarının ve motor
   analizlerinin bir kopyası.
 - Kaydetmeyi seçtiğin oyuncu analizleri.
+- Dil ve tahta rengi ayarların.
 
 Hesabın bağlantısını kesmek, uygulama verilerini temizlemek veya uygulamayı
 kaldırmak bu bilgileri siler.

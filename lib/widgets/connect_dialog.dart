@@ -5,6 +5,34 @@ import '../services/api_client.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'app_ui.dart';
+
+/// Opens the dialog that connects an account of [platform].
+Future<void> showConnectDialog(BuildContext context, GamePlatform platform) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => ConnectDialog(
+        platform: platform,
+        onConnect: (username, onValidated) async {
+          bool validated = false;
+          try {
+            await GameRepository.instance.connect(platform, username,
+                onValidated: () {
+              validated = true;
+              onValidated();
+            });
+          } on AppException catch (e) {
+            // Before validation the dialog shows the error itself; after it
+            // the dialog is gone, so report it on the page.
+            if (!validated) rethrow;
+            if (context.mounted) {
+              showErrorSnackBar(
+                  context, AppLocalizations.of(context)!.translate(e.l10nKey));
+            }
+          }
+        },
+      ),
+    );
 
 /// Asks for a username and connects from inside the dialog, so a wrong
 /// username can be corrected without typing it again. The dialog closes as
