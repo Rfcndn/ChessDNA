@@ -59,7 +59,7 @@ Only derived statistics are shipped; no games are bundled.
 | `lib/dna/` | Style DNA: feature extraction, grandmaster matching |
 | `lib/services/` | Lichess / Chess.com clients, game repository, storage, Stockfish |
 | `lib/pages/` | Dashboard, games list, statistics, review, DNA tabs, settings, about |
-| `tool/` | Grandmaster profile builder |
+| `tool/` | Grandmaster profile builder; pictures of the screens for videos (`app_screens.dart`) |
 | `docs/` | Privacy policy (GitHub Pages) |
 | `fastlane/metadata/android/` | Google Play listing texts and graphics |
 | `YAYIN_REHBERI.md` | Release checklist (Turkish) |

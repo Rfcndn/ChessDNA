@@ -13,7 +13,9 @@ typedef AccountGames = ({String username, List<Map<String, dynamic>> games});
 /// the UI thread.
 class StyleDnaService {
   StyleDnaService._();
-  static final StyleDnaService instance = StyleDnaService._();
+
+  /// Replaced by `tool/app_screens.dart` to show a chosen result.
+  static StyleDnaService instance = StyleDnaService._();
 
   /// Most recent games used per analysis.
   static const int maxGames = 200;
