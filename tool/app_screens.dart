@@ -7,8 +7,9 @@
 // SCREENS_ONLY  pattern for the pictures' names, to save only those
 //
 // These are the real widgets with the real style matching; only the player is
-// an example. The games in sample_games.ndjson.gz are public Lichess games of
-// the chess bot maia1, with every name replaced.
+// an example. The sample games are public Lichess games of the chess bots maia1
+// (the player) and maia9 (the friend), with every name replaced. Some of them
+// stand in for the games of a Chess.com account.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -44,6 +45,7 @@ const Size phone = Size(360, 820);
 const double pixelRatio = 3;
 const double statusBar = 34;
 const String player = 'You';
+const String friend = 'Friend';
 
 /// The review picture stops at White's blunder on move three of this game.
 const String reviewedGame = 'sample50';
@@ -172,9 +174,8 @@ Widget appIn(String language) {
 }
 
 /// The sample games, moved so that the newest one was played just now.
-List<Map<String, dynamic>> sampleGames() {
-  final text = utf8.decode(
-      gzip.decode(File('tool/sample_games.ndjson.gz').readAsBytesSync()));
+List<Map<String, dynamic>> sampleGames(String file) {
+  final text = utf8.decode(gzip.decode(File('tool/$file').readAsBytesSync()));
   final games = [
     for (final line in const LineSplitter().convert(text))
       jsonDecode(line) as Map<String, dynamic>
@@ -187,6 +188,35 @@ List<Map<String, dynamic>> sampleGames() {
     games[i]['lastMoveAt'] = at.millisecondsSinceEpoch + length;
   }
   return games;
+}
+
+/// What the Pieces tab stores after analysing [games] of [name].
+PlayerData analysed(List<Map<String, dynamic>> games, String name) {
+  final processed = ChessCalculation().processGames(games, name);
+  final result = ChessValueCalculator.calculate(processed);
+  return PlayerData(
+    username: name,
+    displayName: name,
+    strengthData: PieceStrengthData(result.deviations,
+        sampleCounts: result.sampleCounts, rating: result.rating),
+    stats: result.stats,
+    color: AppColors.primary,
+    gameCount: processed.length,
+  );
+}
+
+class _ExampleChessCom extends FakeChessCom {
+  @override
+  Future<Map<String, dynamic>?> fetchUserStats(String username) async => {
+        for (final (speed, rating) in const [
+          ('bullet', 1312),
+          ('blitz', 1385),
+          ('rapid', 1464)
+        ])
+          'chess_$speed': {
+            'last': {'rating': rating}
+          }
+      };
 }
 
 void main() {
@@ -242,7 +272,7 @@ void main() {
 
     late StyleMatcher matcher;
     final raw = <String, List<List<double>>>{};
-    final games = sampleGames();
+    final games = sampleGames('sample_games.ndjson.gz');
     final lichess = FakeLichess()
       ..games = games
       ..profile = {
@@ -268,22 +298,36 @@ void main() {
       }
 
       // The Pieces tab shows a saved analysis without asking the network.
-      final calculation = ChessCalculation();
-      final processed = calculation.processGames(games, player);
-      final result = ChessValueCalculator.calculate(processed);
-      await StorageService().saveToFavorites(PlayerData(
-        username: player,
-        displayName: player,
-        strengthData: PieceStrengthData(result.deviations,
-            sampleCounts: result.sampleCounts, rating: result.rating),
-        stats: result.stats,
-        color: AppColors.primary,
-        gameCount: processed.length,
-      ));
+      for (final data in [
+        analysed(sampleGames('sample_games_friend.ndjson.gz'), friend),
+        analysed(games, player),
+      ]) {
+        await StorageService().saveToFavorites(data);
+      }
 
       GameRepository.instance = GameRepository(
           lichess: lichess, chessCom: FakeChessCom(), storage: MemoryStorage());
       await GameRepository.instance.connect(GamePlatform.lichess, player);
+    });
+    final oneAccount = GameRepository.instance;
+    late final GameRepository twoAccounts;
+    await tester.runAsync(() async {
+      bool onChessCom(int i) => i % 5 == 1 || i % 5 == 3;
+      twoAccounts = GameRepository(
+          lichess: FakeLichess()
+            ..profile = lichess.profile
+            ..games = [
+              for (final (i, g) in games.indexed)
+                if (!onChessCom(i)) g
+            ],
+          chessCom: _ExampleChessCom()
+            ..games = [
+              for (final (i, g) in games.indexed)
+                if (onChessCom(i)) g
+            ],
+          storage: MemoryStorage());
+      await twoAccounts.connect(GamePlatform.lichess, player);
+      await twoAccounts.connect(GamePlatform.chessCom, player);
     });
 
     List<double> box(Finder finder) {
@@ -340,21 +384,91 @@ void main() {
     // ------------------------------------------------- the other screens
     StyleDnaService.instance =
         _FixedStyle(exampleFor('Kasparov', matcher, raw)!);
-    for (final (name, icon) in const [
-      ('home', Icons.home_rounded),
-      ('games', Icons.history_rounded),
-      ('stats', Icons.bar_chart_rounded),
-      ('pieces', Icons.fingerprint_rounded),
+    final screens = <String, dynamic>{};
+
+    /// Saves a tab with the places of its cards, named from top to bottom;
+    /// cards that are not fully visible are left out.
+    Future<void> saveTab(String name, List<String> cards) async {
+      final menu = tester.getRect(find.byType(NavigationBar)).top;
+      final visible = find.byType(AppCard).hitTestable();
+      final parts = <String, dynamic>{};
+      for (int i = 0;
+          i < cards.length && i < tester.widgetList(visible).length;
+          i++) {
+        final r = tester.getRect(visible.at(i));
+        if (r.bottom <= menu) parts[cards[i]] = box(visible.at(i));
+      }
+      screens[name] = {'file': name, 'parts': parts};
+      await save(name);
+    }
+
+    Future<void> open(IconData tab) async {
+      await show(appIn(language));
+      await tester.tap(find.byIcon(tab).last);
+      await settle(4);
+    }
+
+    // Both accounts in one app.
+    GameRepository.instance = twoAccounts;
+    if (wanted('home')) {
+      await open(Icons.home_rounded);
+      await saveTab('home', ['lichess', 'chesscom', 'style', 'latest', 'week']);
+    }
+    if (wanted('games')) {
+      await open(Icons.history_rounded);
+      await saveTab('games', ['game1', 'game2', 'game3', 'game4', 'game5']);
+    }
+    if (wanted('stats')) {
+      await open(Icons.bar_chart_rounded);
+      await saveTab('stats', ['results']);
+    }
+    for (final (name, title) in const [
+      ('openings', 'stats_openings'),
+      ('daytime', 'stats_day'),
     ]) {
       if (!wanted(name)) continue;
-      await show(appIn(language));
-      await tester.tap(find.byIcon(icon).last);
-      await settle(4);
-      if (name == 'pieces') {
-        await tester.tap(find.byType(Tab).at(1));
-        await settle();
-      }
+      await open(Icons.bar_chart_rounded);
+      final l10n =
+          AppLocalizations.of(tester.element(find.byType(NavigationBar)))!;
+      final header = find.text(l10n.translate(title));
+      final page = find
+          .byWidgetPredicate(
+              (w) => w is ListView && w.scrollDirection == Axis.vertical)
+          .hitTestable()
+          .last;
+      await tester.dragUntilVisible(header, page, const Offset(0, -200));
+      await settle(3);
+      await tester.drag(page, Offset(0, 190 - tester.getRect(header).top));
+      await settle(3);
+      final under = find.byType(AppCard).hitTestable().evaluate().where((e) =>
+          tester.getRect(find.byWidget(e.widget)).top >
+          tester.getRect(header).top);
+      screens[name] = {
+        'file': name,
+        'parts': {'table': box(find.byWidget(under.first.widget))},
+      };
       await save(name);
+    }
+
+    // The strength of the pieces, alone and next to a friend.
+    GameRepository.instance = oneAccount;
+    if (wanted('pieces')) {
+      await open(Icons.fingerprint_rounded);
+      await tester.tap(find.byType(Tab).at(1));
+      await settle();
+      await saveTab('pieces', ['radar', 'you']);
+    }
+    if (wanted('friends')) {
+      await open(Icons.fingerprint_rounded);
+      await tester.tap(find.byType(Tab).at(1));
+      await settle();
+      await tester.tap(find.byIcon(Icons.bookmark_border_rounded));
+      await settle(4);
+      await tester.tap(find.text(friend).last);
+      await settle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -110));
+      await settle(3);
+      await saveTab('friends', ['radar', 'you', 'friend']);
     }
 
     if (wanted('compare')) {
@@ -397,18 +511,21 @@ void main() {
         await tester.tap(find.byIcon(at));
         await settle(3);
       }
-      manifest['review'] = {
+      screens['review'] = {
         'file': 'review',
-        'verdict': box(find
-            .ancestor(
-                of: find.textContaining('Nxe5').first,
-                matching: find.byWidgetPredicate(
-                    (w) => w is Container && w.decoration != null))
-            .first),
+        'parts': {
+          'verdict': box(find
+              .ancestor(
+                  of: find.textContaining('Nxe5').first,
+                  matching: find.byWidgetPredicate(
+                      (w) => w is Container && w.decoration != null))
+              .first),
+        },
       };
       await save('review');
     }
 
+    manifest['screens'] = screens;
     expect(tester.takeException(), isNull);
     File('$out/screens.json').writeAsStringSync(
         const JsonEncoder.withIndent('  ').convert(manifest));
