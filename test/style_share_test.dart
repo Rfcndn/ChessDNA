@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 Widget app(Widget home, {Locale locale = const Locale('en', 'US')}) =>
     MaterialApp(
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.theme,
       locale: locale,
       supportedLocales: const [Locale('en', 'US'), Locale('tr', 'TR')],
       localizationsDelegates: const [
@@ -53,7 +53,7 @@ void main() {
 
       expect(find.text('Zed'), findsOneWidget);
       expect(find.text('Defensive Master'), findsOneWidget);
-      expect(find.text('Mariya Muzychuk'), findsOneWidget);
+      expect(find.text('Mariya\nMuzychuk'), findsOneWidget);
       expect(find.text('83%'), findsOneWidget);
       expect(find.text('Finegold'), findsOneWidget);
       expect(find.text('78%'), findsOneWidget);
@@ -166,7 +166,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Mariya Muzychuk'), findsOneWidget);
+      expect(find.text('Mariya\nMuzychuk'), findsOneWidget);
     });
   });
 }

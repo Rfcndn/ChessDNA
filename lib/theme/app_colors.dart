@@ -1,32 +1,39 @@
 import 'package:flutter/material.dart';
 
-/// The palette shared by every screen: a near-black background, two surface
-/// levels, one cyan accent, and green / red / amber kept for meaning (win,
-/// loss, caution). Screens take colours from here instead of using Material
-/// accent colours directly.
+/// The palette shared by every screen, taken from a tournament hall: the
+/// green and cream of a roll-up board, black ink, and one yellow for what
+/// matters right now (the last move, the next step). Red only means a loss
+/// or a mistake.
 class AppColors {
-  // Brand
-  static const Color primary = Color(0xFF00E5FF); // cyan of the logo
-  static const Color accent = Color(0xFFFF4D8D); // pink of the logo, sparingly
+  // The board
+  static const Color green = Color(0xFF17402F);
+  static const Color greenLight = Color(0xFF3F7A56); // dark squares
+  static const Color cream = Color(0xFFEEF1E1); // light squares
+  static const Color yellow = Color(0xFFFFD23F);
 
-  // Platforms
-  static const Color lichess = Colors.white;
-  static const Color chessCom = Color(0xFF81B64C);
+  /// Behind a chart: a dark square that stays in the background.
+  static const Color creamDark = Color(0xFFDDE5CD);
+
+  static const Color primary = green;
 
   // Backgrounds
-  static const Color background = Color(0xFF0E1214);
-  static const Color surface = Color(0xFF161B1F);
-  static const Color surfaceHigh = Color(0xFF1F272C);
-  static const Color outline = Color(0xFF2A3339);
-  static final Color surfaceLight = Colors.white.withValues(alpha: 0.05);
+  static const Color background = Colors.white;
+  static const Color surface = cream;
+  static const Color surfaceHigh = creamDark;
+  static const Color outline = Color(0xFFC9D3BA);
 
   // Text
-  static const Color textPrimary = Color(0xFFF2F5F7);
-  static const Color textSecondary = Color(0xFF9AA6AE);
-  static const Color textMuted = Color(0xFF8A96A0);
+  static const Color textPrimary = Color(0xFF10261C);
+  static const Color textSecondary = Color(0xFF465A4E);
+  static const Color textMuted = Color(0xFF56695D);
+
+  /// On [green] and [greenLight].
+  static const Color onGreen = Colors.white;
 
   // Meaning
-  static const Color success = Color(0xFF4ADE80);
-  static const Color error = Color(0xFFF87171);
-  static const Color warning = Color(0xFFFBBF24);
+  static const Color success = green;
+  static const Color drawn = Color(0xFFA9B8A4);
+  static const Color error = Color(0xFFB93420);
+  static const Color mistake = Color(0xFFA34A00);
+  static const Color warning = Color(0xFF7A5B00);
 }

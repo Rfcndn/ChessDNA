@@ -3,9 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Square colours of the review board.
 enum BoardTheme {
-  slate(Color(0xFFE9EDF0), Color(0xFF7D8F9C)),
+  green(Color(0xFFEEF1E1), Color(0xFF3F7A56)),
   wood(Color(0xFFF0D9B5), Color(0xFFB58863)),
-  green(Color(0xFFEBECD0), Color(0xFF739552)),
+  slate(Color(0xFFE9EDF0), Color(0xFF7D8F9C)),
   blue(Color(0xFFDEE3E6), Color(0xFF7C9BB5));
 
   final Color light;
@@ -25,13 +25,13 @@ class AppSettings extends ChangeNotifier {
   String? _language;
 
   BoardTheme get board => _board;
-  BoardTheme _board = BoardTheme.slate;
+  BoardTheme _board = BoardTheme.green;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     _language = prefs.getString(_keyLanguage);
     _board = BoardTheme.values.asNameMap()[prefs.getString(_keyBoard)] ??
-        BoardTheme.slate;
+        BoardTheme.green;
     notifyListeners();
   }
 

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
 
 /// Version, source code, licenses and data sources. ChessDNA bundles
@@ -35,27 +36,13 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    Widget link(IconData icon, String titleKey, String subtitle, String url) =>
+    Widget link(int row, String titleKey, String subtitle, String url) =>
         ListTile(
-          leading: Icon(icon, color: AppColors.primary),
-          title: Text(l10n.translate(titleKey),
-              style: const TextStyle(color: AppColors.textPrimary)),
-          subtitle: Text(subtitle,
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: 12)),
-          trailing: const Icon(Icons.open_in_new,
-              color: AppColors.textMuted, size: 18),
+          tileColor: stripe(row),
+          title: Text(l10n.translate(titleKey)),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.open_in_new_sharp, size: 20),
           onTap: () => _open(context, url),
-        );
-
-    Widget section(String key) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
-          child: Text(l10n.upper(l10n.translate(key)),
-              style: const TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1)),
         );
 
     return Scaffold(
@@ -67,78 +54,64 @@ class AboutPage extends StatelessWidget {
               ? ''
               : '${snap.data!.version} (${snap.data!.buildNumber})';
           return ListView(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xl),
             children: [
-              const SizedBox(height: 16),
-              Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.asset('assets/icon.png', width: 88, height: 88),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Center(
-                child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: 'Chess'),
-                      TextSpan(
-                          text: 'DNA',
-                          style: TextStyle(color: AppColors.primary)),
-                    ]),
-                    style: TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700)),
-              ),
-              Center(
-                child: Text('${l10n.translate('about_version')} $version',
-                    style: const TextStyle(color: AppColors.textSecondary)),
+              Container(
+                color: AppColors.green,
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.lg),
+                child: Row(children: [
+                  Image.asset('assets/icon.png', width: 96, height: 96),
+                  const SizedBox(width: AppSpacing.lg),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedLabel(
+                            'ChessDNA',
+                            AppText.display(38,
+                                weight: 900, color: AppColors.onGreen)),
+                        Text('${l10n.translate('about_version')} $version',
+                            style: AppText.body(15, color: AppColors.onGreen)),
+                      ],
+                    ),
+                  ),
+                ]),
               ),
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 0),
                 child: Text(l10n.translate('about_description'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, height: 1.4)),
+                    style: Theme.of(context).textTheme.bodyLarge),
               ),
-              section('about_open_source'),
-              link(Icons.code, 'about_source_code', sourceUrl, sourceUrl),
+              SectionHeader(l10n.translate('about_open_source')),
+              link(0, 'about_source_code', sourceUrl, sourceUrl),
               ListTile(
-                leading: const Icon(Icons.gavel, color: AppColors.primary),
-                title: Text(l10n.translate('about_license'),
-                    style: const TextStyle(color: AppColors.textPrimary)),
-                subtitle: Text(l10n.translate('about_license_desc'),
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 12)),
+                tileColor: stripe(1),
+                title: Text(l10n.translate('about_license')),
+                subtitle: Text(l10n.translate('about_license_desc')),
               ),
-              link(Icons.memory, 'about_stockfish',
-                  l10n.translate('about_stockfish_desc'), stockfishUrl),
+              link(2, 'about_stockfish', l10n.translate('about_stockfish_desc'),
+                  stockfishUrl),
               ListTile(
-                leading:
-                    const Icon(Icons.description, color: AppColors.primary),
-                title: Text(l10n.translate('about_third_party'),
-                    style: const TextStyle(color: AppColors.textPrimary)),
-                trailing:
-                    const Icon(Icons.chevron_right, color: AppColors.textMuted),
+                tileColor: stripe(3),
+                title: Text(l10n.translate('about_third_party')),
+                trailing: const Icon(Icons.chevron_right_sharp, size: 28),
                 onTap: () => showLicensePage(
                   context: context,
                   applicationName: 'ChessDNA',
                   applicationVersion: version,
                 ),
               ),
-              section('about_data'),
+              SectionHeader(l10n.translate('about_data')),
               ListTile(
-                leading: const Icon(Icons.cloud, color: AppColors.primary),
-                title: Text(l10n.translate('about_data_sources'),
-                    style: const TextStyle(color: AppColors.textPrimary)),
-                subtitle: Text(l10n.translate('about_data_sources_desc'),
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 12)),
+                tileColor: stripe(0),
+                title: Text(l10n.translate('about_data_sources')),
+                subtitle: Text(l10n.translate('about_data_sources_desc')),
               ),
-              link(Icons.privacy_tip, 'about_privacy',
-                  l10n.translate('about_privacy_desc'), privacyUrl),
-              link(Icons.mail_outline, 'about_contact', contactEmail,
-                  'mailto:$contactEmail'),
-              const SizedBox(height: 32),
+              link(1, 'about_privacy', l10n.translate('about_privacy_desc'),
+                  privacyUrl),
+              link(2, 'about_contact', contactEmail, 'mailto:$contactEmail'),
             ],
           );
         },

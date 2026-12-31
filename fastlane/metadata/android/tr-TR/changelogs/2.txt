@@ -1,0 +1,5 @@
+Baştan sona yeni görünüm: ChessDNA artık satranç tahtasının karelerinden kurulu, simgesi de yenilendi.
+- Senin ve bir büyükustanın tarzı aynı tahtada yan yana
+- Ana sayfada son oyununun bittiği an
+- Daha anlaşılır istatistik, oyun inceleme ve taş gücü
+- Yeni paylaşım kartı

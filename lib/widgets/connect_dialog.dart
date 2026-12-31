@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
 import '../services/game_repository.dart';
-import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'app_ui.dart';
 
@@ -130,7 +129,7 @@ class _ConnectDialogState extends State<ConnectDialog> {
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            style: const TextStyle(color: AppColors.textPrimary),
+            style: Theme.of(context).textTheme.bodyLarge,
             decoration: InputDecoration(
               hintText: l10n.translate('username_hint'),
               errorText: _error,

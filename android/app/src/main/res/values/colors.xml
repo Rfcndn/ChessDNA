@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Matches AppColors.background so the launch screen is not a white flash. -->
-    <color name="splash_background">#FF121212</color>
-    <color name="ic_launcher_background">#0E1214</color>
+    <!-- AppColors.green, like the bar at the top of every screen. -->
+    <color name="splash_background">#FF17402F</color>
+    <color name="ic_launcher_background">#17402F</color>
 </resources>

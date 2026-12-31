@@ -5,15 +5,24 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../models/game_report.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
+/// For text on the page.
 Color qualityColor(MoveQuality quality) => switch (quality) {
       MoveQuality.blunder => AppColors.error,
-      MoveQuality.mistake => Colors.deepOrangeAccent,
+      MoveQuality.mistake => AppColors.mistake,
       MoveQuality.inaccuracy => AppColors.warning,
     };
 
-/// White's advantage over the game; tap to jump to a move.
+/// For squares of the board and marks in the chart.
+Color qualityFill(MoveQuality quality) => switch (quality) {
+      MoveQuality.blunder => const Color(0xFFE2503A),
+      MoveQuality.mistake => const Color(0xFFF08A24),
+      MoveQuality.inaccuracy => AppColors.yellow,
+    };
 
+/// White's advantage over the game as a board divided between the two; tap to
+/// jump to a move.
 class EvaluationChart extends StatelessWidget {
   final Map<int, dynamic> analysisData;
   final int totalMoves;
@@ -39,8 +48,7 @@ class EvaluationChart extends StatelessWidget {
           child: Text(
               AppLocalizations.of(context)!.translate('waiting_analysis'),
               textAlign: TextAlign.center,
-              style:
-                  const TextStyle(color: AppColors.textMuted, fontSize: 12)));
+              style: Theme.of(context).textTheme.bodySmall));
     }
 
     final List<FlSpot> spots = [];
@@ -68,11 +76,7 @@ class EvaluationChart extends StatelessWidget {
     if (spots.isEmpty) return const SizedBox();
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      decoration: BoxDecoration(
-          color: AppColors.surfaceHigh,
-          borderRadius: BorderRadius.circular(10)),
-      clipBehavior: Clip.antiAlias,
+      color: AppColors.green,
       child: LineChart(
         LineChartData(
           gridData: FlGridData(
@@ -81,8 +85,8 @@ class EvaluationChart extends StatelessWidget {
             horizontalInterval: 2.0,
             getDrawingHorizontalLine: (value) {
               return FlLine(
-                color: value == 0 ? AppColors.textMuted : Colors.transparent,
-                strokeWidth: value == 0 ? 1 : 1,
+                color: value == 0 ? AppColors.drawn : Colors.transparent,
+                strokeWidth: 1,
               );
             },
           ),
@@ -91,8 +95,9 @@ class EvaluationChart extends StatelessWidget {
           borderData: FlBorderData(show: false),
           minX: 0,
           maxX: math.max(1, totalMoves - 1).toDouble(),
-          minY: -6.0,
-          maxY: 6.0,
+          // Room for the marks at the edges.
+          minY: -6.8,
+          maxY: 6.8,
           clipData: const FlClipData.all(),
           lineTouchData: LineTouchData(
               touchCallback:
@@ -110,26 +115,28 @@ class EvaluationChart extends StatelessWidget {
                   (LineChartBarData barData, List<int> spotIndexes) {
                 return spotIndexes.map((spotIndex) {
                   return TouchedSpotIndicatorData(
-                    const FlLine(color: Colors.white, strokeWidth: 2),
+                    const FlLine(color: AppColors.yellow, strokeWidth: 2),
                     FlDotData(getDotPainter: (spot, percent, barData, index) {
-                      return FlDotCirclePainter(
-                        radius: 4,
-                        color: Colors.white,
+                      return FlDotSquarePainter(
+                        size: 9,
+                        color: AppColors.yellow,
                         strokeWidth: 2,
-                        strokeColor: AppColors.primary,
+                        strokeColor: AppColors.textPrimary,
                       );
                     }),
                   );
                 }).toList();
               },
               touchTooltipData: LineTouchTooltipData(
-                  getTooltipColor: (touchedSpot) => AppColors.background,
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  tooltipRoundedRadius: 0,
+                  getTooltipColor: (touchedSpot) => AppColors.textPrimary,
                   getTooltipItems: (List<LineBarSpot> touchedSpots) {
                     return touchedSpots.map((spot) {
                       return LineTooltipItem(
                         "${spot.y > 0 ? '+' : ''}${spot.y.toStringAsFixed(1)}",
-                        const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold),
+                        AppText.display(17, color: Colors.white),
                       );
                     }).toList();
                   })),
@@ -138,37 +145,27 @@ class EvaluationChart extends StatelessWidget {
                 spots: spots,
                 isCurved: true,
                 curveSmoothness: 0.2, // Slight curve
-                color: AppColors.textPrimary,
+                color: AppColors.cream,
                 barWidth: 1.5,
                 isStrokeCapRound: true,
                 dotData: FlDotData(
                   checkToShowDot: (spot, _) =>
                       quality.containsKey(spot.x.toInt()),
-                  getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
-                    radius: 2.5,
-                    color: qualityColor(
+                  getDotPainter: (spot, _, __, ___) => FlDotSquarePainter(
+                    size: 7,
+                    color: qualityFill(
                         quality[spot.x.toInt()] ?? MoveQuality.inaccuracy),
-                    strokeWidth: 0,
+                    strokeWidth: 1,
+                    strokeColor: AppColors.textPrimary,
                   ),
                 ),
-                belowBarData: BarAreaData(
-                  show: true,
-                  color: Colors.white.withValues(alpha: 0.28),
-                  cutOffY: 0.0,
-                  applyCutOffY: true,
-                ),
-                aboveBarData: BarAreaData(
-                  show: true,
-                  color: Colors.black.withValues(alpha: 0.45),
-                  cutOffY: 0.0,
-                  applyCutOffY: true,
-                )),
+                belowBarData: BarAreaData(show: true, color: AppColors.cream)),
           ],
           extraLinesData: ExtraLinesData(verticalLines: [
             VerticalLine(
               x: currentMoveIndex.toDouble(),
-              color: AppColors.primary,
-              strokeWidth: 2,
+              color: AppColors.yellow,
+              strokeWidth: 3,
             )
           ]),
         ),

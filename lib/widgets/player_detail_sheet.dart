@@ -1,12 +1,15 @@
 import 'dart:math' as math;
 
-import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../l10n/app_localizations.dart';
+import '../models/analysis_stats.dart';
+import '../models/player_data.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
-import '../models/player_data.dart';
-import '../models/analysis_stats.dart';
-import '../l10n/app_localizations.dart';
+import 'app_ui.dart';
+import 'chess_piece.dart';
 
 /// Which counter a stat card ranks pieces by.
 enum _StatKind {
@@ -50,232 +53,178 @@ class PlayerDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // If no stats, show placeholder
-    if (player.stats == null) {
-      return Container(
-        padding: const EdgeInsets.all(20),
-        child: Center(
-          child: Text(
-              AppLocalizations.of(context)!.translate('no_detailed_stats'),
-              style: const TextStyle(color: Colors.white)),
+    final l10n = AppLocalizations.of(context)!;
+    final stats = player.stats;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          player.username,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-      );
-    }
-
-    final stats = player.stats!;
-
-    // Get Top Performers
-    final gladiator = stats.gladiator;
-    final victim = stats.victim;
-    final marathoner = stats.marathoner;
-    final assassin = stats.assassin;
-
-    final text = Theme.of(context).textTheme;
-    // The name and the close button stay in place; only the content scrolls.
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(player.username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.titleLarge),
-                    const SizedBox(height: 2),
-                    Text(
-                        "${AppLocalizations.of(context)!.translate('analysed_games_count')}: ${player.gameCount}",
-                        style: text.bodySmall),
-                  ],
+      body: stats == null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Text(
+                  l10n.translate('no_detailed_stats'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
-              IconButton(
-                tooltip: AppLocalizations.of(context)!.translate('close'),
-                icon: const Icon(Icons.close_rounded,
-                    color: AppColors.textSecondary),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-            child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _cardRows([
-                _buildStatCard(
-                  context: context,
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_gladiator'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_gladiator_sub'),
-                  icon: Icons.api, // Sword-like
-                  color: AppColors.primary,
-                  kind: _StatKind.gladiator,
-                  stat: gladiator,
-                  valueLabel:
-                      "${gladiator.captureCount} ${AppLocalizations.of(context)!.translate('captures_suffix')}",
-                  sourceMap: stats.pieceStats,
+            )
+          : Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  color: AppColors.green,
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+                  child: Text(
+                    '${l10n.translate('analysed_games_count')}: ${player.gameCount}',
+                    style: AppText.body(14, color: Colors.white),
+                  ),
                 ),
-                _buildStatCard(
-                  context: context,
-                  title: AppLocalizations.of(context)!.translate('stat_victim'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_victim_sub'),
-                  icon: Icons.heart_broken,
-                  color: AppColors.error,
-                  kind: _StatKind.victim,
-                  stat: victim,
-                  valueLabel:
-                      "${victim.victimCount} ${AppLocalizations.of(context)!.translate('deaths_suffix')}",
-                  sourceMap: stats.pieceStats,
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        _boardGrid([
+                          (index) => _buildStatCard(
+                                context: context,
+                                index: index,
+                                title: l10n.translate('stat_gladiator'),
+                                kind: _StatKind.gladiator,
+                                stat: stats.gladiator,
+                                valueLabel:
+                                    '${stats.gladiator.captureCount} ${l10n.translate('captures_suffix')}',
+                                sourceMap: stats.pieceStats,
+                              ),
+                          (index) => _buildStatCard(
+                                context: context,
+                                index: index,
+                                title: l10n.translate('stat_victim'),
+                                kind: _StatKind.victim,
+                                stat: stats.victim,
+                                valueLabel:
+                                    '${stats.victim.victimCount} ${l10n.translate('deaths_suffix')}',
+                                sourceMap: stats.pieceStats,
+                              ),
+                          (index) => _buildStatCard(
+                                context: context,
+                                index: index,
+                                title: l10n.translate('stat_marathoner'),
+                                kind: _StatKind.marathoner,
+                                stat: stats.marathoner,
+                                valueLabel:
+                                    '${stats.marathoner.moveCount} ${l10n.translate('moves_suffix')}',
+                                sourceMap: stats.pieceStats,
+                              ),
+                          (index) => _buildStatCard(
+                                context: context,
+                                index: index,
+                                title: l10n.translate('stat_assassin'),
+                                kind: _StatKind.assassin,
+                                stat: stats.assassin,
+                                valueLabel:
+                                    '${stats.assassin.checkmateCount} ${l10n.translate('mates_suffix')}',
+                                sourceMap: stats.pieceStats,
+                              ),
+                          (index) => _buildStatCard(
+                                context: context,
+                                index: index,
+                                title: l10n.translate('stat_enemy'),
+                                kind: _StatKind.enemy,
+                                stat: stats.enemy,
+                                valueLabel:
+                                    '${stats.enemy.checkmateCount} ${l10n.translate('mated_by_suffix')}',
+                                sourceMap: stats.enemyStats,
+                              ),
+                          (index) => _buildBoardCell(
+                                index: index,
+                                title: l10n.translate('stat_time_master'),
+                                explanation:
+                                    l10n.translate('stat_time_master_sub'),
+                                mainText: _winRate(context, stats.winsByFlag,
+                                    stats.lossesByFlag),
+                                description: _wonLost(context, stats.winsByFlag,
+                                    stats.lossesByFlag),
+                              ),
+                          (index) => _buildBoardCell(
+                                index: index,
+                                title: l10n.translate('stat_resignation'),
+                                explanation:
+                                    l10n.translate('stat_resignation_sub'),
+                                mainText: _winRate(context, stats.winsByResign,
+                                    stats.lossesByResign),
+                                description: _wonLost(context,
+                                    stats.winsByResign, stats.lossesByResign),
+                              ),
+                          (index) => _buildBoardCell(
+                                index: index,
+                                title: l10n.translate('stat_best_moves'),
+                                explanation:
+                                    l10n.translate('stat_best_moves_sub'),
+                                mainText: stats.mostFrequentMove.key,
+                                description:
+                                    '${stats.mostFrequentMove.value} ${l10n.translate('times_suffix')}',
+                                onTap: () => _showRanking(
+                                  context,
+                                  _StatKind.bestMoves,
+                                  l10n.translate('stat_best_moves'),
+                                  stats.pieceStats,
+                                  showMoves: true,
+                                ),
+                              ),
+                          (index) => _buildBoardCell(
+                                index: index,
+                                title: l10n.translate('stat_opening'),
+                                explanation: l10n.translate('stat_opening_sub'),
+                                mainText: _getTopOpening(context, stats),
+                                description:
+                                    _getTopOpeningCount(context, stats),
+                                multiLineValue: true,
+                              ),
+                          (index) => _buildBoardCell(
+                                index: index,
+                                title: l10n.translate('stat_comeback'),
+                                explanation:
+                                    l10n.translate('stat_comeback_sub'),
+                                mainText: '${stats.comebackWins}',
+                                description: l10n.translate('from_losing'),
+                              ),
+                        ]),
+                        SizedBox(height: MediaQuery.paddingOf(context).bottom),
+                      ],
+                    ),
+                  ),
                 ),
-                _buildStatCard(
-                  context: context,
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_marathoner'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_marathoner_sub'),
-                  icon: Icons.directions_run,
-                  color: AppColors.primary,
-                  kind: _StatKind.marathoner,
-                  stat: marathoner,
-                  valueLabel:
-                      "${marathoner.moveCount} ${AppLocalizations.of(context)!.translate('moves_suffix')}",
-                  sourceMap: stats.pieceStats,
-                ),
-                _buildStatCard(
-                  context: context,
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_assassin'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_assassin_sub'),
-                  icon: Icons.gps_fixed, // Target
-                  color: AppColors.primary,
-                  kind: _StatKind.assassin,
-                  stat: assassin,
-                  valueLabel:
-                      "${assassin.checkmateCount} ${AppLocalizations.of(context)!.translate('mates_suffix')}",
-                  sourceMap: stats.pieceStats,
-                ),
-                _buildStatCard(
-                  context: context,
-                  title: AppLocalizations.of(context)!.translate('stat_enemy'),
-                  subtitle:
-                      AppLocalizations.of(context)!.translate('stat_enemy_sub'),
-                  icon: Icons.warning_amber_rounded,
-                  color: AppColors.error,
-                  kind: _StatKind.enemy,
-                  stat: stats.enemy,
-                  valueLabel:
-                      "${stats.enemy.checkmateCount} ${AppLocalizations.of(context)!.translate('mated_by_suffix')}",
-                  sourceMap: stats.enemyStats,
-                ),
-                _buildGenericStatCard(
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_time_master'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_time_master_sub'),
-                  icon: Icons.timer,
-                  color: AppColors.primary,
-                  mainText:
-                      _winRate(context, stats.winsByFlag, stats.lossesByFlag),
-                  footerText:
-                      _wonLost(context, stats.winsByFlag, stats.lossesByFlag),
-                ),
-                _buildGenericStatCard(
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_resignation'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_resignation_sub'),
-                  icon: Icons.flag,
-                  color: AppColors.primary,
-                  mainText: _winRate(
-                      context, stats.winsByResign, stats.lossesByResign),
-                  footerText: _wonLost(
-                      context, stats.winsByResign, stats.lossesByResign),
-                ),
-                _buildGenericStatCard(
-                  title: AppLocalizations.of(context)!
-                      .translate('stat_best_moves'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_best_moves_sub'),
-                  icon: Icons.trending_up,
-                  color: AppColors.primary,
-                  mainText: stats.mostFrequentMove.key,
-                  footerText:
-                      "${stats.mostFrequentMove.value} ${AppLocalizations.of(context)!.translate('times_suffix')}",
-                  onTap: () => _showRanking(
-                      context,
-                      _StatKind.bestMoves,
-                      AppLocalizations.of(context)!
-                          .translate('stat_best_moves'),
-                      stats.pieceStats,
-                      AppColors.primary,
-                      Icons.trending_up,
-                      showMoves: true),
-                ),
-                _buildGenericStatCard(
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_opening'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_opening_sub'),
-                  icon: Icons.book,
-                  color: AppColors.primary,
-                  mainText: _getTopOpening(context, stats),
-                  footerText: _getTopOpeningCount(context, stats),
-                ),
-                _buildGenericStatCard(
-                  title:
-                      AppLocalizations.of(context)!.translate('stat_comeback'),
-                  subtitle: AppLocalizations.of(context)!
-                      .translate('stat_comeback_sub'),
-                  icon: Icons.replay_circle_filled, // Comeback icon
-                  color: AppColors.primary,
-                  mainText: '${stats.comebackWins}',
-                  footerText:
-                      AppLocalizations.of(context)!.translate('from_losing'),
-                ),
-              ]),
-              const SizedBox(height: 20),
-            ],
-          ),
-        )),
-      ]),
+              ],
+            ),
     );
   }
 
-  /// Two cards per row, each row as tall as its content needs.
-  Widget _cardRows(List<Widget> cards) => Column(children: [
-        for (int i = 0; i < cards.length; i += 2) ...[
-          if (i > 0) const SizedBox(height: AppSpacing.md),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: cards[i]),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                    child: i + 1 < cards.length
-                        ? cards[i + 1]
-                        : const SizedBox.shrink()),
-              ],
+  /// Two-column chessboard with equal-height rows and no gaps.
+  Widget _boardGrid(List<Widget Function(int index)> builders) => Column(
+        children: [
+          for (int i = 0; i < builders.length; i += 2)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: builders[i](i)),
+                  Expanded(
+                    child: i + 1 < builders.length
+                        ? builders[i + 1](i + 1)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
-      ]);
+      );
 
   /// Share of wins among games that ended this way, or a dash for none.
   String _winRate(BuildContext context, int w, int l) =>
@@ -293,182 +242,136 @@ class PlayerDetailSheet extends StatelessWidget {
               decimalDigits: 0)
           .format(value / 100);
 
-  Widget _buildGenericStatCard({
+  Widget _buildBoardCell({
+    required int index,
     required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
     required String mainText,
-    required String footerText,
+    required String description,
+    String? explanation,
+    String? pieceType,
+    bool multiLineValue = false,
     VoidCallback? onTap,
   }) {
-    Widget card = Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceHigh,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.outline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: color, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          Text(subtitle,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: 12, height: 1.2)),
-          const SizedBox(height: AppSpacing.md),
-          const SizedBox(height: AppSpacing.sm),
-          const Spacer(),
-          FittedBox(
+    final row = index ~/ 2;
+    final col = index % 2;
+    final isLight = (row + col).isEven;
+    final bg = isLight ? AppColors.cream : AppColors.greenLight;
+    final fg = isLight ? AppColors.textPrimary : Colors.white;
+
+    final valueWidget = multiLineValue
+        ? Text(
+            mainText,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.display(27, color: fg),
+          )
+        : FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               mainText,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
+              style: AppText.display(27, color: fg),
             ),
-          ),
-          Text(
-            footerText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style:
-                const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-          ),
-        ],
-      ),
-    );
+          );
 
-    if (onTap != null) {
-      return GestureDetector(onTap: onTap, child: card);
-    }
-    return card;
-  }
-
-  Widget _buildStatCard({
-    required BuildContext context,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required PieceStatDetail stat,
-    required String valueLabel,
-    required Map<String, PieceStatDetail> sourceMap,
-    required _StatKind kind,
-  }) {
-    String pieceName = _getPieceName(context, stat.pieceType);
-
-    final int rawValue = kind.value(stat);
-    double perGame = player.gameCount > 0 ? rawValue / player.gameCount : 0.0;
-
-    return GestureDetector(
-      onTap: () => _showRanking(context, kind, title, sourceMap, color, icon),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceHigh,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.outline),
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 150),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.md,
+          pieceType == null ? AppSpacing.md : AppSpacing.sm,
+          AppSpacing.md,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Hero(
-                    tag: "hero_$title",
-                    child: Icon(icon, color: color, size: 20)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+            if (pieceType != null)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: FittedLabel(
+                        title, AppText.body(15, weight: 700, color: fg)),
                   ),
-                ),
-                Icon(Icons.list, color: color.withValues(alpha: 0.5), size: 16),
-              ],
-            ),
-            Text(subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 12, height: 1.2)),
-            const SizedBox(height: AppSpacing.md),
+                  ChessPiece(pieceType, white: !isLight, size: 80),
+                ],
+              )
+            else
+              Text(
+                title,
+                style: AppText.body(15, weight: 700, color: fg),
+              ),
+            if (explanation != null)
+              Text(explanation, style: AppText.body(14, color: fg)),
             const SizedBox(height: AppSpacing.sm),
             const Spacer(),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                rawValue == 0
-                    ? '–'
-                    : AppLocalizations.of(context)!.upper(pieceName),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
-              ),
-            ),
-            if (rawValue > 0) ...[
+            valueWidget,
+            if (description.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xs),
               Text(
-                valueLabel,
-                style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 12),
-              ),
-              Text(
-                "${AppLocalizations.of(context)!.translate('avg_prefix')}: ${perGame.toStringAsFixed(2)}",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: AppColors.textSecondary, fontSize: 12),
+                description,
+                style: AppText.body(14, color: fg),
               ),
             ],
           ],
         ),
       ),
     );
+
+    if (onTap != null) {
+      return Material(
+        color: bg,
+        child: InkWell(onTap: onTap, child: content),
+      );
+    }
+    return ColoredBox(color: bg, child: content);
   }
 
-  void _showRanking(BuildContext context, _StatKind kind, String title,
-      Map<String, PieceStatDetail> statsMap, Color color, IconData icon,
-      {bool showMoves = false}) {
+  Widget _buildStatCard({
+    required BuildContext context,
+    required int index,
+    required String title,
+    required PieceStatDetail stat,
+    required String valueLabel,
+    required Map<String, PieceStatDetail> sourceMap,
+    required _StatKind kind,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final pieceName = _getPieceName(context, stat.pieceType);
+    final int rawValue = kind.value(stat);
+    final double perGame =
+        player.gameCount > 0 ? rawValue / player.gameCount : 0.0;
+
+    return _buildBoardCell(
+      index: index,
+      title: title,
+      mainText: rawValue == 0 ? '–' : pieceName,
+      description: rawValue == 0
+          ? ''
+          : '$valueLabel · ${l10n.translate('avg_prefix')}: ${perGame.toStringAsFixed(2)}',
+      pieceType: rawValue == 0 ? null : stat.pieceType,
+      onTap: () => _showRanking(context, kind, title, sourceMap,
+          explanation: l10n.translate('stat_${kind.name}_sub')),
+    );
+  }
+
+  void _showRanking(
+    BuildContext context,
+    _StatKind kind,
+    String title,
+    Map<String, PieceStatDetail> statsMap, {
+    bool showMoves = false,
+    String? explanation,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
     final selector = kind.value;
-    // 1. Get all stats
     List<PieceStatDetail> sorted = statsMap.values.toList();
 
-    // Filter King for Assassin and Enemy
     if (kind.isMates) {
       sorted = sorted.where((s) => s.pieceType != 'k').toList();
     }
 
-    // Sort Logic
     sorted.sort((a, b) {
       double valA = selector(a).toDouble();
       double valB = selector(b).toDouble();
@@ -480,27 +383,43 @@ class PlayerDetailSheet extends StatelessWidget {
       return valB.compareTo(valA);
     });
 
-    showDialog(
+    int totalMates = 0;
+    if (kind.isMates) {
+      for (final s in sorted) {
+        totalMates += selector(s);
+      }
+    }
+
+    showModalBottomSheet(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+        ),
+        child: SafeArea(
+          top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Hero(
-                tag: "hero_$title",
-                child: Icon(icon, color: color, size: 48),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xs),
+                child: Text(
+                  "$title ${l10n.translate('ranking_title_suffix')}",
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
-              const SizedBox(height: 16),
-              Text(
-                "$title ${AppLocalizations.of(context)!.translate('ranking_title_suffix')}",
-                style: TextStyle(
-                    color: color, fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
+              if (explanation != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+                  child: Text(explanation,
+                      style: Theme.of(context).textTheme.bodyMedium),
+                ),
               Flexible(
                 child: SingleChildScrollView(
                   child: Column(
@@ -510,7 +429,6 @@ class PlayerDetailSheet extends StatelessWidget {
                           _getPieceName(context, stat.pieceType);
                       final int val = selector(stat);
 
-                      // Normalization Logic
                       int normFactor =
                           AnalysisStats.normFactors[stat.pieceType] ?? 1;
                       if (!kind.normalized) {
@@ -518,30 +436,19 @@ class PlayerDetailSheet extends StatelessWidget {
                       }
                       final double normalizedVal = val / normFactor;
 
-                      // Detail Text (Avg or Percentage)
-                      String detailText;
+                      final String detailText;
                       if (kind.isMates) {
-                        // Show Percentage for Assassin and Enemy
-                        // Calculate Total Mates first
-                        int totalMates = 0;
-                        for (var s in sorted) {
-                          totalMates +=
-                              selector(s); // selector is checkmateCount
-                        }
-
-                        double percentage =
+                        final double percentage =
                             totalMates > 0 ? (val / totalMates) * 100 : 0.0;
                         detailText = _percent(context, percentage);
                       } else {
-                        // Standard Avg per game
                         final double avg =
                             player.gameCount > 0 ? val / player.gameCount : 0.0;
                         detailText =
-                            "${AppLocalizations.of(context)!.translate('avg_prefix')}: ${avg.toStringAsFixed(2)}";
+                            "${l10n.translate('avg_prefix')}: ${avg.toStringAsFixed(2)}";
                       }
 
-                      // Prepare Top Moves (Only if requested)
-                      String topMoveText = "";
+                      String topMoveText = '';
                       List<Widget> moveDetails = [];
 
                       if (showMoves) {
@@ -551,103 +458,109 @@ class PlayerDetailSheet extends StatelessWidget {
                         if (sortedMoves.isNotEmpty) {
                           final first = sortedMoves.first;
                           topMoveText =
-                              "${AppLocalizations.of(context)!.translate('most_prefix')}: ${first.key} (${first.value})";
+                              "${l10n.translate('most_prefix')}: ${first.key} (${first.value})";
 
                           if (sortedMoves.length > 1) {
                             moveDetails = sortedMoves.skip(1).take(4).map((e) {
                               return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 4),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
                                 child: Row(
                                   children: [
-                                    Text("• ${e.key}",
-                                        style: const TextStyle(
-                                            color: AppColors.textSecondary)),
-                                    const SizedBox(height: AppSpacing.md),
-                                    const Spacer(),
-                                    Text("${e.value}",
-                                        style: const TextStyle(
-                                            color: AppColors.textMuted)),
+                                    Expanded(
+                                      child: Text(
+                                        '• ${e.key}',
+                                        style: AppText.body(14,
+                                            color: AppColors.textSecondary),
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.md),
+                                    Text(
+                                      '${e.value}',
+                                      style: AppText.body(14,
+                                          color: AppColors.textMuted),
+                                    ),
                                   ],
                                 ),
                               );
                             }).toList();
                           }
                         }
-                      } else {
-                        // If not showing top moves list, maybe show basic top move in subtitle?
-                        // Or just blank.
                       }
 
+                      final rowBg = stripe(index);
                       return ExpansionTile(
-                        leading: CircleAvatar(
-                          backgroundColor: color.withValues(alpha: 0.2),
-                          child: Text(
-                            _getPieceIcon(stat.pieceType),
-                            style: TextStyle(color: color, fontSize: 24),
-                          ),
-                        ),
-                        title: Text(name,
-                            style: const TextStyle(color: Colors.white)),
-                        subtitle: Text(
-                          topMoveText,
-                          style: const TextStyle(
-                              color: AppColors.textSecondary, fontSize: 12),
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize
-                              .min, // Important for ExpansionTile trailing
-                          children: [
-                            Row(
+                        backgroundColor: rowBg,
+                        collapsedBackgroundColor: rowBg,
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        tilePadding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                            AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+                        leading:
+                            ChessPiece(stat.pieceType, white: true, size: 40),
+                        title: Text(name, style: AppText.body(17, weight: 700)),
+                        subtitle: topMoveText.isEmpty
+                            ? null
+                            : Text(
+                                topMoveText,
+                                style: AppText.body(13,
+                                    color: AppColors.textSecondary),
+                              ),
+                        trailing: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 136),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Column(
                               mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
-                                  kind.normalized
-                                      ? normalizedVal.toStringAsFixed(1)
-                                      : '$val',
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    Text(
+                                      kind.normalized
+                                          ? normalizedVal.toStringAsFixed(1)
+                                          : '$val',
+                                      style: AppText.display(24),
+                                    ),
+                                    if (kind.normalized) ...[
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '($val)',
+                                        style: AppText.body(12,
+                                            color: AppColors.textSecondary),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                                if (kind.normalized) const SizedBox(width: 4),
-                                if (kind.normalized)
-                                  Text(
-                                    "($val)", // Raw count
-                                    style: const TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontSize: 12),
-                                  ),
+                                Text(
+                                  detailText,
+                                  style: AppText.body(12,
+                                      color: AppColors.textSecondary),
+                                ),
                               ],
                             ),
-                            Text(
-                              detailText,
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary, fontSize: 12),
-                            ),
-                          ],
+                          ),
                         ),
                         children: [
                           if (moveDetails.isNotEmpty) ...[
                             const Divider(color: AppColors.outline),
                             ...moveDetails,
                           ],
-                          const SizedBox(height: 8),
+                          const SizedBox(height: AppSpacing.sm),
                           _buildHeatmap(context, stat),
-                          const SizedBox(height: 8),
                         ],
                       );
                     }),
                   ),
                 ),
-              ), // Flexible
-              const SizedBox(height: 16),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(AppLocalizations.of(context)!.translate('close')),
-              )
+              ),
             ],
           ),
         ),
@@ -656,19 +569,20 @@ class PlayerDetailSheet extends StatelessWidget {
   }
 
   String _getPieceName(BuildContext context, String type) {
+    final l10n = AppLocalizations.of(context)!;
     switch (type) {
       case 'p':
-        return AppLocalizations.of(context)!.translate('pawn');
+        return l10n.translate('pawn');
       case 'n':
-        return AppLocalizations.of(context)!.translate('knight');
+        return l10n.translate('knight');
       case 'b':
-        return AppLocalizations.of(context)!.translate('bishop');
+        return l10n.translate('bishop');
       case 'r':
-        return AppLocalizations.of(context)!.translate('rook');
+        return l10n.translate('rook');
       case 'q':
-        return AppLocalizations.of(context)!.translate('queen');
+        return l10n.translate('queen');
       case 'k':
-        return AppLocalizations.of(context)!.translate('king');
+        return l10n.translate('king');
       default:
         return type.toUpperCase();
     }
@@ -678,97 +592,71 @@ class PlayerDetailSheet extends StatelessWidget {
     if (stats.openingStats.isEmpty) {
       return AppLocalizations.of(context)!.translate('none');
     }
-    var sorted = stats.openingStats.entries.toList()
+    final sorted = stats.openingStats.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return sorted.first.key;
   }
 
   String _getTopOpeningCount(BuildContext context, AnalysisStats stats) {
-    if (stats.openingStats.isEmpty) return "";
-    var sorted = stats.openingStats.entries.toList()
+    if (stats.openingStats.isEmpty) return '';
+    final sorted = stats.openingStats.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    return "${sorted.first.value} ${AppLocalizations.of(context)!.translate('games_suffix')}";
+    return '${sorted.first.value} ${AppLocalizations.of(context)!.translate('games_suffix')}';
   }
 
   Widget _buildHeatmap(BuildContext context, PieceStatDetail stat) {
     int maxFreq = 0;
-    for (var f in stat.heatmap) {
+    for (final f in stat.heatmap) {
       if (f > maxFreq) maxFreq = f;
     }
-
-    if (maxFreq == 0) return const SizedBox();
+    if (maxFreq == 0) return const SizedBox.shrink();
 
     return Column(
       children: [
-        Text(AppLocalizations.of(context)!.translate('activity_heatmap'),
-            style:
-                const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-        const SizedBox(height: 8),
+        Text(
+          AppLocalizations.of(context)!.translate('activity_heatmap'),
+          textAlign: TextAlign.center,
+          style: AppText.body(13, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         AspectRatio(
           aspectRatio: 1.0,
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.outline),
-            ),
-            child: GridView.builder(
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 8),
-              itemCount: 64,
-              itemBuilder: (ctx, index) {
-                // Map GridView (Top-Left 0) to Board Index (a1=0)
-                int row = index ~/ 8;
-                int col = index % 8;
-                // Rank 8 (Top) is row 0. Rank index 7.
-                // Board index for a8 = 56.
-                // Formula: (7 - row) * 8 + col
-                int boardIndex = (7 - row) * 8 + col;
-
-                int freq = boardIndex < stat.heatmap.length
-                    ? stat.heatmap[boardIndex]
-                    : 0;
-
-                // Boost visibility
-                // Boost visibility
-                // User requested: Enhance distinction between low values. Use Shades.
-                // Square root so rarely visited squares stay visible next
-                // to the piece's home squares.
-                final heatColor = freq > 0
-                    ? AppColors.primary.withValues(
-                        alpha: 0.1 + 0.9 * math.sqrt(freq / maxFreq))
-                    : Colors.transparent;
-
-                return Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    border: Border.all(color: AppColors.outline, width: 0.5),
-                  ),
-                  child: Container(color: heatColor),
-                );
-              },
-            ),
+          child: CustomPaint(
+            painter: _HeatmapPainter(stat.heatmap, maxFreq),
           ),
         ),
       ],
     );
   }
+}
 
-  String _getPieceIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'p':
-        return '♙\uFE0E'; // White Pawn
-      case 'n':
-        return '♘\uFE0E'; // White Knight
-      case 'b':
-        return '♗\uFE0E'; // White Bishop
-      case 'r':
-        return '♖\uFE0E'; // White Rook
-      case 'q':
-        return '♕\uFE0E'; // White Queen
-      case 'k':
-        return '♔\uFE0E'; // White King
-      default:
-        return '?';
+class _HeatmapPainter extends CustomPainter {
+  final List<int> heatmap;
+  final int maxFreq;
+
+  const _HeatmapPainter(this.heatmap, this.maxFreq);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const SquaresPainter(light: AppColors.cream, dark: AppColors.creamDark)
+        .paint(canvas, size);
+    final w = size.width / 8;
+    final h = size.height / 8;
+    final paint = Paint()..isAntiAlias = false;
+    for (int row = 0; row < 8; row++) {
+      for (int col = 0; col < 8; col++) {
+        final boardIndex = (7 - row) * 8 + col;
+        final freq = boardIndex < heatmap.length ? heatmap[boardIndex] : 0;
+        if (freq <= 0) continue;
+        // Square root keeps rarely visited squares visible next to home squares.
+        paint.color = AppColors.green
+            .withValues(alpha: 0.1 + 0.9 * math.sqrt(freq / maxFreq));
+        canvas.drawRect(Rect.fromLTWH(col * w, row * h, w, h), paint);
+      }
     }
   }
+
+  @override
+  bool shouldRepaint(_HeatmapPainter old) =>
+      old.maxFreq != maxFreq || old.heatmap != heatmap;
 }

@@ -1,11 +1,9 @@
-import 'dart:ui';
 import 'piece_strength_data.dart';
 import 'analysis_stats.dart';
 
 class PlayerData {
   final String username;
   final PieceStrengthData strengthData;
-  final Color color;
   final DateTime timestamp;
   final int gameCount;
   final String? displayName;
@@ -23,7 +21,6 @@ class PlayerData {
   PlayerData({
     required this.username,
     required this.strengthData,
-    required this.color,
     DateTime? timestamp,
     this.gameCount = 100,
     this.displayName,
@@ -35,7 +32,6 @@ class PlayerData {
     return {
       'username': username,
       'strengthData': strengthData.toJson(),
-      'color': color.toARGB32(), // Save Color as int
       'timestamp': timestamp.toIso8601String(),
       'gameCount': gameCount,
       'displayName': displayName,
@@ -48,7 +44,6 @@ class PlayerData {
     return PlayerData(
       username: json['username'],
       strengthData: PieceStrengthData.fromJson(json['strengthData']),
-      color: Color(json['color']),
       timestamp: DateTime.parse(json['timestamp']),
       gameCount: json['gameCount'] ?? 100,
       displayName: json['displayName'],

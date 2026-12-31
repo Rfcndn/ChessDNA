@@ -13,16 +13,20 @@ import 'services/app_settings.dart';
 import 'services/game_repository.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
+import 'widgets/square_navigation.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The layouts are built for a phone held upright; the review screen in
   // particular has no room for its board in landscape.
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  // The app's own licence, next to those of its packages.
+  // The app's own licence and that of its typeface, next to those of its
+  // packages.
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(
         const ['ChessDNA'], await rootBundle.loadString('LICENSE'));
+    yield LicenseEntryWithLineBreaks(const ['Sofia Sans'],
+        await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
   // Before the first frame, so the app does not start in another language.
   await AppSettings.instance.load();
@@ -45,7 +49,8 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'ChessDNA',
       locale: language == null ? null : Locale(language),
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.theme,
+      builder: (context, child) => _PhoneWidth(child: child!),
       home: const AnalysisHomePage(),
       supportedLocales: const [
         Locale('en', 'US'),
@@ -65,6 +70,32 @@ class MyApp extends StatelessWidget {
         }
         return supportedLocales.first;
       },
+    );
+  }
+}
+
+/// Keeps the app as wide as a large phone on a tablet, where a board across
+/// the whole page would push everything else off the screen.
+class _PhoneWidth extends StatelessWidget {
+  static const double _width = 600;
+  final Widget child;
+  const _PhoneWidth({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    if (media.size.width <= _width) return child;
+    return ColoredBox(
+      color: AppColors.green,
+      child: Center(
+        child: SizedBox(
+          width: _width,
+          child: MediaQuery(
+            data: media.copyWith(size: Size(_width, media.size.height)),
+            child: ClipRect(child: child),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -118,23 +149,11 @@ class _AnalysisHomePageState extends State<AnalysisHomePage>
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 16,
-        title: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(7),
-              child: Image.asset('assets/icon.png', width: 30, height: 30),
-            ),
-            const SizedBox(width: 10),
-            const Text.rich(TextSpan(children: [
-              TextSpan(text: 'Chess'),
-              TextSpan(text: 'DNA', style: TextStyle(color: AppColors.primary)),
-            ])),
-          ],
-        ),
+        titleSpacing: AppSpacing.lg,
+        title: const Text('ChessDNA'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.settings_outlined),
+            icon: const Icon(Icons.tune_sharp),
             tooltip: l10n.translate('settings_title'),
             onPressed: () => Navigator.push(context,
                 MaterialPageRoute(builder: (_) => const SettingsPage())),
@@ -142,27 +161,14 @@ class _AnalysisHomePageState extends State<AnalysisHomePage>
           const SizedBox(width: 4),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: _open,
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon: const Icon(Icons.home_rounded),
-            label: l10n.translate('dashboard'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.history_rounded),
-            label: l10n.translate('games'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.bar_chart_rounded),
-            label: l10n.translate('stats'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.fingerprint_rounded),
-            label: l10n.translate('analysis'),
-          ),
+      bottomNavigationBar: SquareNavigation(
+        selected: _selectedIndex,
+        onSelected: _open,
+        items: [
+          (Icons.home_outlined, l10n.translate('dashboard')),
+          (Icons.format_list_bulleted_sharp, l10n.translate('games')),
+          (Icons.bar_chart_sharp, l10n.translate('stats')),
+          (Icons.fingerprint_sharp, l10n.translate('analysis')),
         ],
       ),
       body: IndexedStack(

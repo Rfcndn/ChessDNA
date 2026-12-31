@@ -4,6 +4,7 @@
 //
 // SCREENS_OUT   folder to write to (default: build/app_screens)
 // SCREENS_LANG  en (default) or tr
+// SCREENS_SIZE  width x height, e.g. 405x720 for the store (default: 360x820)
 // SCREENS_ONLY  pattern for the pictures' names, to save only those
 //
 // These are the real widgets with the real style matching; only the player is
@@ -12,6 +13,7 @@
 // stand in for the games of a Chess.com account.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:chessdna/calculation.dart';
@@ -23,12 +25,15 @@ import 'package:chessdna/main.dart';
 import 'package:chessdna/models/piece_strength_data.dart';
 import 'package:chessdna/models/player_data.dart';
 import 'package:chessdna/pages/game_replay_page.dart';
+import 'package:chessdna/pages/gm_compare_page.dart';
 import 'package:chessdna/services/game_repository.dart';
 import 'package:chessdna/services/storage_service.dart';
 import 'package:chessdna/theme/app_colors.dart';
 import 'package:chessdna/theme/app_theme.dart';
 import 'package:chessdna/widgets/app_ui.dart';
-import 'package:chessdna/widgets/gm_compare_sheet.dart';
+import 'package:chessdna/widgets/record_bar.dart';
+import 'package:chessdna/widgets/square_navigation.dart';
+import 'package:chessdna/widgets/style_board.dart';
 import 'package:chessdna/widgets/style_share_card.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -40,18 +45,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/fakes.dart';
 
-/// Tall enough for three grandmasters above the navigation bar.
-const Size phone = Size(360, 820);
+final Size phone = switch (Platform.environment['SCREENS_SIZE']) {
+  final String size => Size(
+      double.parse(size.split('x').first), double.parse(size.split('x').last)),
+  null => const Size(360, 820),
+};
 const double pixelRatio = 3;
 const double statusBar = 34;
-const String player = 'You';
-const String friend = 'Friend';
+final String language = Platform.environment['SCREENS_LANG'] ?? 'en';
+final String player = language == 'tr' ? 'Sen' : 'You';
+final String friend = language == 'tr' ? 'Arkadaşın' : 'Friend';
 
 /// The review picture stops at White's blunder on move three of this game.
 const String reviewedGame = 'sample50';
 const List<IconData> reviewSteps = [
-  Icons.report_gmailerrorred_rounded,
-  Icons.report_gmailerrorred_rounded,
+  Icons.priority_high_sharp,
+  Icons.priority_high_sharp,
 ];
 
 /// Names a viewer knows. They are preferred next to the grandmaster a
@@ -130,52 +139,37 @@ Future<void> loadFonts() async {
   final dir = '$root/bin/cache/artifacts/material_fonts';
   Future<ByteData> read(String file) async =>
       ByteData.sublistView(await File('$dir/$file').readAsBytes());
-  final roboto = FontLoader('Roboto');
-  for (final weight in ['regular', 'medium', 'bold', 'black']) {
-    roboto.addFont(read('roboto-$weight.ttf'));
-  }
-  await roboto.load();
-  await (FontLoader('MaterialIcons')
-        ..addFont(read('materialicons-regular.otf')))
-      .load();
-  // The chess glyphs that mark the platforms; a phone has its own.
-  const symbols = [
-    'C:/Windows/Fonts/seguisym.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
-  ];
-  final found = symbols.map(File.new).firstWhere((f) => f.existsSync());
-  await (FontLoader('Symbols')
-        ..addFont(found.readAsBytes().then(ByteData.sublistView)))
-      .load();
+  Future<void> load(String family, Future<ByteData> font) =>
+      (FontLoader(family)..addFont(font)).load();
+  await load('MaterialIcons', read('materialicons-regular.otf'));
+  // The theme's own, and what Flutter falls back to.
+  await load('Roboto', read('roboto-regular.ttf'));
+  await load('Sofia Sans', rootBundle.load('assets/fonts/SofiaSans.ttf'));
+  await load('Sofia Sans Condensed',
+      rootBundle.load('assets/fonts/SofiaSansCondensed.ttf'));
 }
 
-/// The app with the fonts a phone falls back to, which tests do not have.
-Widget appIn(String language) {
-  final theme = AppTheme.darkTheme;
-  const fallback = ['Symbols'];
-  return MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: theme.copyWith(
-      textTheme: theme.textTheme.apply(fontFamilyFallback: fallback),
-      appBarTheme: theme.appBarTheme.copyWith(
-          titleTextStyle:
-              theme.appBarTheme.titleTextStyle!.copyWith(fontFamily: 'Roboto')),
-    ),
-    locale: Locale(language),
-    supportedLocales: const [Locale('en'), Locale('tr')],
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    home: const AnalysisHomePage(),
-  );
-}
+Widget appIn(String language) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.theme,
+      locale: Locale(language),
+      supportedLocales: const [Locale('en'), Locale('tr')],
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: const AnalysisHomePage(),
+    );
 
 /// The sample games, moved so that the newest one was played just now.
 List<Map<String, dynamic>> sampleGames(String file) {
-  final text = utf8.decode(gzip.decode(File('tool/$file').readAsBytesSync()));
+  final text = utf8
+      .decode(gzip.decode(File('tool/$file').readAsBytesSync()))
+      .replaceAll('"You"', '"$player"')
+      .replaceAll('"Friend"', '"$friend"')
+      .replaceAll('"Rival ', language == 'tr' ? '"Rakip ' : '"Rival ');
   final games = [
     for (final line in const LineSplitter().convert(text))
       jsonDecode(line) as Map<String, dynamic>
@@ -200,7 +194,6 @@ PlayerData analysed(List<Map<String, dynamic>> games, String name) {
     strengthData: PieceStrengthData(result.deviations,
         sampleCounts: result.sampleCounts, rating: result.rating),
     stats: result.stats,
-    color: AppColors.primary,
     gameCount: processed.length,
   );
 }
@@ -221,7 +214,6 @@ class _ExampleChessCom extends FakeChessCom {
 
 void main() {
   final out = Platform.environment['SCREENS_OUT'] ?? 'build/app_screens';
-  final language = Platform.environment['SCREENS_LANG'] ?? 'en';
   final only = RegExp(Platform.environment['SCREENS_ONLY'] ?? '');
   final key = GlobalKey();
   final manifest = <String, dynamic>{
@@ -350,10 +342,9 @@ void main() {
       }
       StyleDnaService.instance = _FixedStyle(result);
       await show(appIn(language));
-      await tester.tap(find.byIcon(Icons.fingerprint_rounded).last);
+      await tester.tap(find.byIcon(Icons.fingerprint_sharp).last);
       await settle(4);
       final page = find.byType(ListView).last;
-      final menu = tester.getRect(find.byType(NavigationBar)).top;
       Finder inPage(Finder f) => find.descendant(of: page, matching: f);
       styles[gm.name] = {
         'file': name,
@@ -366,17 +357,9 @@ void main() {
               'percent': m.similarity.round()
             }
         ],
-        'card': box(inPage(find.byWidgetPredicate((w) =>
-            w is Container &&
-            w.decoration is BoxDecoration &&
-            (w.decoration! as BoxDecoration).gradient != null))),
-        'rows': [
-          for (int i = 0; i < 3; i++) box(inPage(find.byType(AppCard)).at(i))
-        ],
+        'title': box(inPage(find.byType(FittedBox)).first),
+        'board': box(inPage(find.byType(StyleBoard))),
       };
-      expect(tester.getRect(inPage(find.byType(AppCard)).at(2)).bottom,
-          lessThanOrEqualTo(menu),
-          reason: '${gm.name}: the third grandmaster is cut off');
       await save(name);
     }
     manifest['styles'] = styles;
@@ -386,21 +369,30 @@ void main() {
         _FixedStyle(exampleFor('Kasparov', matcher, raw)!);
     final screens = <String, dynamic>{};
 
-    /// Saves a tab with the places of its cards, named from top to bottom;
-    /// cards that are not fully visible are left out.
-    Future<void> saveTab(String name, List<String> cards) async {
-      final menu = tester.getRect(find.byType(NavigationBar)).top;
-      final visible = find.byType(AppCard).hitTestable();
-      final parts = <String, dynamic>{};
-      for (int i = 0;
-          i < cards.length && i < tester.widgetList(visible).length;
-          i++) {
-        final r = tester.getRect(visible.at(i));
-        if (r.bottom <= menu) parts[cards[i]] = box(visible.at(i));
-      }
-      screens[name] = {'file': name, 'parts': parts};
+    /// Saves the screen with the places of its [parts]; those that are not
+    /// fully above the bottom bar are left out.
+    Future<void> saveTab(String name, Map<String, Finder> parts) async {
+      final menu = tester.getRect(find.byType(SquareNavigation)).top;
+      screens[name] = {
+        'file': name,
+        'parts': {
+          for (final MapEntry(:key, :value) in parts.entries)
+            if (value.evaluate().isNotEmpty &&
+                tester.getRect(value.first).bottom <= menu)
+              key: box(value.first)
+        },
+      };
       await save(name);
     }
+
+    /// The strip or row across the page that shows [text].
+    Finder rowOf(String text) => find
+        .ancestor(
+            of: find.textContaining(text).hitTestable(),
+            matching: find.byWidgetPredicate((w) =>
+                w is Material && w.type == MaterialType.canvas ||
+                w is Container && w.color != null))
+        .hitTestable();
 
     Future<void> open(IconData tab) async {
       await show(appIn(language));
@@ -411,25 +403,37 @@ void main() {
     // Both accounts in one app.
     GameRepository.instance = twoAccounts;
     if (wanted('home')) {
-      await open(Icons.home_rounded);
-      await saveTab('home', ['lichess', 'chesscom', 'style', 'latest', 'week']);
+      await open(Icons.home_outlined);
+      await saveTab('home', {
+        'latest': find
+            .byWidgetPredicate((w) => w is Band && w.color == AppColors.yellow),
+        'style': find
+            .byWidgetPredicate((w) => w is Band && w.color == AppColors.green),
+      });
     }
     if (wanted('games')) {
-      await open(Icons.history_rounded);
-      await saveTab('games', ['game1', 'game2', 'game3', 'game4', 'game5']);
+      await open(Icons.format_list_bulleted_sharp);
+      final rows = find.ancestor(
+          of: find.byType(ResultSquare).hitTestable(),
+          matching: find.byType(InkWell));
+      await saveTab('games', {
+        'record': find.byType(RecordBar).hitTestable(),
+        for (int i = 0; i < min(5, rows.evaluate().length); i++)
+          'game${i + 1}': rows.at(i),
+      });
     }
     if (wanted('stats')) {
-      await open(Icons.bar_chart_rounded);
-      await saveTab('stats', ['results']);
+      await open(Icons.bar_chart_sharp);
+      await saveTab('stats', {'results': find.byType(RecordBar).hitTestable()});
     }
     for (final (name, title) in const [
       ('openings', 'stats_openings'),
       ('daytime', 'stats_day'),
     ]) {
       if (!wanted(name)) continue;
-      await open(Icons.bar_chart_rounded);
+      await open(Icons.bar_chart_sharp);
       final l10n =
-          AppLocalizations.of(tester.element(find.byType(NavigationBar)))!;
+          AppLocalizations.of(tester.element(find.byType(SquareNavigation)))!;
       final header = find.text(l10n.translate(title));
       final page = find
           .byWidgetPredicate(
@@ -440,54 +444,67 @@ void main() {
       await settle(3);
       await tester.drag(page, Offset(0, 190 - tester.getRect(header).top));
       await settle(3);
-      final under = find.byType(AppCard).hitTestable().evaluate().where((e) =>
-          tester.getRect(find.byWidget(e.widget)).top >
-          tester.getRect(header).top);
-      screens[name] = {
-        'file': name,
-        'parts': {'table': box(find.byWidget(under.first.widget))},
-      };
+      screens[name] = {'file': name, 'parts': <String, dynamic>{}};
       await save(name);
     }
 
     // The strength of the pieces, alone and next to a friend.
     GameRepository.instance = oneAccount;
     if (wanted('pieces')) {
-      await open(Icons.fingerprint_rounded);
-      await tester.tap(find.byType(Tab).at(1));
+      await open(Icons.fingerprint_sharp);
+      await tester.tap(find
+          .descendant(
+              of: find.byType(SquareTabs<bool>), matching: find.byType(InkWell))
+          .hitTestable()
+          .at(1));
       await settle();
-      await saveTab('pieces', ['radar', 'you']);
+      await saveTab('pieces', {
+        'board': find.byType(PieceBoard),
+        'you': rowOf(player),
+      });
     }
     if (wanted('friends')) {
-      await open(Icons.fingerprint_rounded);
-      await tester.tap(find.byType(Tab).at(1));
+      await open(Icons.fingerprint_sharp);
+      await tester.tap(find
+          .descendant(
+              of: find.byType(SquareTabs<bool>), matching: find.byType(InkWell))
+          .hitTestable()
+          .at(1));
       await settle();
-      await tester.tap(find.byIcon(Icons.bookmark_border_rounded));
+      await tester.tap(find.byIcon(Icons.bookmark_border_sharp));
       await settle(4);
       await tester.tap(find.text(friend).last);
       await settle();
-      await tester.drag(find.byType(ListView).last, const Offset(0, -110));
-      await settle(3);
-      await saveTab('friends', ['radar', 'you', 'friend']);
+      await saveTab('friends', {
+        'board': find.byType(PieceBoard),
+        'you': rowOf(player),
+        'friend': rowOf(friend),
+      });
     }
 
     if (wanted('compare')) {
       await show(appIn(language));
-      await tester.tap(find.byIcon(Icons.fingerprint_rounded).last);
+      await tester.tap(find.byIcon(Icons.fingerprint_sharp).last);
       await settle(4);
-      await tester.tap(find.text('Kasparov').first);
+      final row = find.text('Kasparov');
+      await tester.dragUntilVisible(
+          row, find.byType(ListView).last, const Offset(0, -200));
+      await settle(2);
+      await tester.tap(row.first);
       await settle();
-      expect(find.byType(GmCompareSheet), findsOneWidget);
+      expect(find.byType(GmComparePage), findsOneWidget);
       await save('compare');
     }
 
     if (wanted('share-card')) {
       await show(appIn(language));
-      await tester.tap(find.byIcon(Icons.fingerprint_rounded).last);
+      await tester.tap(find.byIcon(Icons.fingerprint_sharp).last);
       await settle(4);
-      await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+      final strip = find.byIcon(Icons.ios_share_sharp);
+      await tester.dragUntilVisible(
+          strip, find.byType(ListView).last, const Offset(0, -200));
       await settle(2);
-      await tester.tap(find.byIcon(Icons.share));
+      await tester.tap(strip);
       await settle();
       await save('share-card',
           part: find
@@ -518,7 +535,7 @@ void main() {
               .ancestor(
                   of: find.textContaining('Nxe5').first,
                   matching: find.byWidgetPredicate(
-                      (w) => w is Container && w.decoration != null))
+                      (w) => w is Container && w.color != null))
               .first),
         },
       };

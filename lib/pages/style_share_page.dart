@@ -84,41 +84,53 @@ class _StyleSharePageState extends State<StyleSharePage> {
     final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.translate('share_title'))),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: RepaintBoundary(
-                    key: _cardKey,
-                    child: StyleShareCard(
-                        result: widget.result, account: widget.account),
+      body: ColoredBox(
+        color: AppColors.surface,
+        child: Column(children: [
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: RepaintBoundary(
+                      key: _cardKey,
+                      child: StyleShareCard(
+                          result: widget.result, account: widget.account),
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-                Text(l10n.translate('share_hint'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 13)),
-                const SizedBox(height: AppSpacing.lg),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _share,
-                  icon: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.share),
-                  label: Text(l10n.translate('share_button')),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(l10n.translate('share_hint'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: AppColors.textSecondary)),
+                ]),
+              ),
             ),
           ),
-        ),
+          // As wide as the page, down to its edge.
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding: EdgeInsets.fromLTRB(AppSpacing.lg, 16, AppSpacing.lg,
+                    16 + MediaQuery.paddingOf(context).bottom),
+                textStyle: AppText.display(26, color: null),
+              ),
+              onPressed: _busy ? null : _share,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.ios_share_sharp, size: 24),
+              label: Text(l10n.translate('share_button')),
+            ),
+          ),
+        ]),
       ),
     );
   }

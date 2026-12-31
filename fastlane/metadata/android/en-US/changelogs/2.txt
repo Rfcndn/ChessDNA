@@ -1,0 +1,5 @@
+A completely new look: ChessDNA is now built from the squares of a chess board, with a new icon.
+- Your style and a grandmaster's, side by side on one board
+- Home shows how your last game ended
+- Clearer statistics, review and piece strength
+- New share card

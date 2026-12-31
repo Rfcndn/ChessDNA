@@ -8,12 +8,14 @@ import 'package:chessdna/pages/analysis_compare_page.dart';
 import 'package:chessdna/pages/dashboard_page.dart';
 import 'package:chessdna/pages/game_list_page.dart';
 import 'package:chessdna/pages/game_replay_page.dart';
+import 'package:chessdna/pages/gm_compare_page.dart';
 import 'package:chessdna/pages/settings_page.dart';
 import 'package:chessdna/pages/stats_page.dart';
 import 'package:chessdna/services/app_settings.dart';
 import 'package:chessdna/services/game_repository.dart';
 import 'package:chessdna/theme/app_theme.dart';
-import 'package:chessdna/widgets/gm_compare_sheet.dart';
+import 'package:chessdna/widgets/app_ui.dart';
+import 'package:chessdna/widgets/chess_piece.dart';
 import 'package:chessdna/widgets/player_detail_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,7 +27,7 @@ import 'fakes.dart';
 
 Widget app(Widget page, {String language = 'en', double textScale = 1}) =>
     MaterialApp(
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.theme,
       locale: Locale(language),
       supportedLocales: const [Locale('en'), Locale('tr')],
       localizationsDelegates: const [
@@ -107,7 +109,7 @@ void main() {
       await tester.pumpWidget(app(const StatsPage()));
       await tester.pumpAndSettle();
       expect(find.text('No account connected'), findsOneWidget);
-      expect(find.byType(OutlinedButton), findsNWidgets(2));
+      expect(find.byType(Band), findsNWidgets(2));
     });
 
     for (final (language, scale) in [('en', 1.0), ('tr', 1.6)]) {
@@ -119,11 +121,10 @@ void main() {
         await tester.pumpWidget(
             app(const StatsPage(), language: language, textScale: scale));
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-            find.byIcon(Icons.emoji_events_outlined), 300,
-            scrollable: find.byType(Scrollable).at(1));
+        await tester.scrollUntilVisible(find.byType(Band), 300,
+            scrollable: find.byType(Scrollable).first);
         expect(tester.takeException(), isNull);
-        expect(find.text('Rival10'), findsOneWidget); // best win
+        expect(find.textContaining('Rival10'), findsOneWidget); // best win
       });
     }
 
@@ -133,6 +134,8 @@ void main() {
       await tester.pumpWidget(app(const StatsPage()));
       await tester.pumpAndSettle();
       expect(find.text('50%'), findsWidgets);
+      await tester.tap(find.text('All speeds'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Bullet'));
       await tester.pumpAndSettle();
       expect(find.text('No games match these filters.'), findsOneWidget);
@@ -236,7 +239,7 @@ void main() {
       await tester.pump();
 
       Future<void> choose(String button) async {
-        await tester.tap(find.byIcon(Icons.more_vert));
+        await tester.tap(find.byIcon(Icons.more_horiz_sharp));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Disconnect'));
         await tester.pumpAndSettle();
@@ -265,11 +268,28 @@ void main() {
     });
   });
 
+  testWidgets('the home page shows how the latest game ended', (tester) async {
+    setPhone(tester, const Size(400, 860));
+    lichess.games = [
+      {
+        ...game('g', DateTime.now().millisecondsSinceEpoch, winner: 'white'),
+        'moves': 'e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#',
+        'status': 'mate',
+      }
+    ];
+    await repo.connect(GamePlatform.lichess, 'me');
+    await tester.pumpWidget(app(const DashboardPage()));
+    await tester.pump();
+    expect(find.text('4. Qxf7 mate, you won'), findsOneWidget);
+    expect(tester.widget<PositionBoard>(find.byType(PositionBoard)).marked,
+        ['h5', 'f7']);
+  });
+
   testWidgets('settings change the language and the board', (tester) async {
     final settings = AppSettings.instance;
     addTearDown(() async {
       await settings.setLanguage(null);
-      await settings.setBoard(BoardTheme.slate);
+      await settings.setBoard(BoardTheme.green);
     });
     await tester.pumpWidget(app(const SettingsPage()));
     await tester.pumpAndSettle();
@@ -328,7 +348,8 @@ void main() {
 
       await tester.tap(find.byTooltip('Next mistake'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('2. Qh5? Mistake · better: Nf3'), findsOneWidget);
+      expect(find.text('2. Qh5? Mistake'), findsOneWidget);
+      expect(find.text('better: Nf3'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Accuracy').first);
       await tester.pumpAndSettle();
@@ -458,6 +479,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a third player takes the place of the second on the board',
+      (tester) async {
+    setPhone(tester, const Size(400, 860));
+    PlayerData player(String name, double queen) => PlayerData(
+        username: name,
+        displayName: name,
+        strengthData: PieceStrengthData({'q': queen, 'p': 0},
+            sampleCounts: const {'q': 90, 'p': 90}, rating: 1500),
+        gameCount: 10);
+    for (final p in [player('Ann', 1), player('Bo', 2), player('Cy', 3)]) {
+      await storage.saveToFavorites(p);
+    }
+    await tester.pumpWidget(
+        app(AnalysisComparePage(lichess: lichess, storage: storage)));
+    await tester.pumpAndSettle();
+    for (final name in ['Ann', 'Bo', 'Cy']) {
+      await tester.tap(find.byIcon(Icons.bookmark_border_sharp));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Best piece: Queen'), findsOneWidget);
+    expect(find.text('+1.0 · +2.0'), findsOneWidget);
+    await tester.tap(find.text('Cy'));
+    await tester.pumpAndSettle();
+    expect(find.text('+1.0 · +3.0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the piece details fit a small phone with large text',
       (tester) async {
     setPhone(tester, smallPhone);
@@ -472,7 +522,6 @@ void main() {
       displayName: 'me',
       strengthData: const PieceStrengthData({}),
       stats: stats,
-      color: Colors.cyan,
       gameCount: 10,
     );
     await tester
@@ -492,11 +541,11 @@ void main() {
       matches: [match],
       lowConfidence: false,
     );
-    await tester.pumpWidget(app(GmCompareSheet(result: result, match: match)));
+    await tester.pumpWidget(app(GmComparePage(result: result, match: match)));
     await tester.pumpAndSettle();
-    expect(find.text('Tal'), findsWidgets);
-    expect(find.text('90'), findsWidgets);
-    expect(find.text('20'), findsWidgets);
+    expect(find.text('You and Tal'), findsOneWidget);
+    expect(find.text('81%'), findsOneWidget);
+    expect(find.text('20 · 90'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

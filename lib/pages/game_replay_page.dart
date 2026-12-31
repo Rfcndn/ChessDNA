@@ -3,12 +3,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:chess/chess.dart' as chess_lib;
-import 'package:chess_vectors_flutter/chess_vectors_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:math' as math;
 import '../calculation.dart';
 import '../services/stockfish_service.dart';
 import '../services/storage_service.dart';
+import '../widgets/chess_piece.dart';
 import '../widgets/evaluation_chart.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
@@ -698,16 +698,18 @@ class _GameReplayPageState extends State<GameReplayPage>
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               for (final type in const ['q', 'r', 'b', 'n'])
-                InkWell(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusSmall),
-                  onTap: () => Navigator.pop(context, type),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                        color: _darkSquare,
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusSmall)),
-                    child: _getPieceWidgetByType(type, white, 48),
+                Semantics(
+                  button: true,
+                  label: AppLocalizations.of(context)!.translate('piece_$type'),
+                  child: Material(
+                    color: _darkSquare,
+                    child: InkWell(
+                      onTap: () => Navigator.pop(context, type),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: ChessPiece(type, white: white, size: 48),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -918,41 +920,6 @@ class _GameReplayPageState extends State<GameReplayPage>
     return _isWhiteOrientation ? (row, col) : (7 - row, 7 - col);
   }
 
-  Widget _getPieceWidgetByType(String type, bool isWhite, double size) {
-    if (isWhite) {
-      switch (type) {
-        case 'p':
-          return WhitePawn(size: size);
-        case 'n':
-          return WhiteKnight(size: size);
-        case 'b':
-          return WhiteBishop(size: size);
-        case 'r':
-          return WhiteRook(size: size);
-        case 'q':
-          return WhiteQueen(size: size);
-        case 'k':
-          return WhiteKing(size: size);
-      }
-    } else {
-      switch (type) {
-        case 'p':
-          return BlackPawn(size: size);
-        case 'n':
-          return BlackKnight(size: size);
-        case 'b':
-          return BlackBishop(size: size);
-        case 'r':
-          return BlackRook(size: size);
-        case 'q':
-          return BlackQueen(size: size);
-        case 'k':
-          return BlackKing(size: size);
-      }
-    }
-    return SizedBox(width: size, height: size);
-  }
-
   @override
   Widget build(BuildContext context) {
     // Evaluation shown when live analysis is off: engine cache first, then
@@ -972,19 +939,6 @@ class _GameReplayPageState extends State<GameReplayPage>
         staticCp = (item['eval'] as num?)?.toDouble();
       }
     }
-
-    final whiteName = _playerName('white');
-    final blackName = _playerName('black');
-    final topPlayerName = _isWhiteOrientation ? blackName : whiteName;
-    final bottomPlayerName = _isWhiteOrientation ? whiteName : blackName;
-    final players = widget.gameData['players'];
-    final topPlayerRating =
-        players?[_isWhiteOrientation ? 'black' : 'white']?['rating'];
-    final bottomPlayerRating =
-        players?[_isWhiteOrientation ? 'white' : 'black']?['rating'];
-
-    final topClock = _getClock(!_isWhiteOrientation);
-    final bottomClock = _getClock(_isWhiteOrientation);
 
     int? fromIndex;
     int? toIndex;
@@ -1006,115 +960,50 @@ class _GameReplayPageState extends State<GameReplayPage>
       fromIndex = _algebraicToIndex(lastMove.$1);
       toIndex = _algebraicToIndex(lastMove.$2);
       final quality = _inVariation ? null : _quality[_currentMoveIndex];
-      highlightColor = quality == null
-          ? Colors.yellow.withValues(alpha: 0.25)
-          : qualityColor(quality).withValues(alpha: 0.7);
+      highlightColor =
+          (quality == null ? AppColors.yellow : qualityFill(quality))
+              .withValues(alpha: 0.85);
     }
 
     final l10n = AppLocalizations.of(context)!;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.translate('game_review')),
+        title: Text(_title(l10n)),
         actions: [
           IconButton(
             tooltip: l10n.translate('live_analysis'),
             isSelected: _isLiveAnalysis,
             onPressed: _toggleLiveAnalysis,
             style: IconButton.styleFrom(
-              backgroundColor: _isLiveAnalysis
-                  ? AppColors.primary.withValues(alpha: 0.18)
-                  : null,
+              backgroundColor: _isLiveAnalysis ? AppColors.yellow : null,
               foregroundColor:
-                  _isLiveAnalysis ? AppColors.primary : AppColors.textPrimary,
+                  _isLiveAnalysis ? AppColors.textPrimary : AppColors.onGreen,
+              shape: const RoundedRectangleBorder(),
             ),
-            icon: const Icon(Icons.memory),
+            icon: const Icon(Icons.memory_sharp),
           ),
           IconButton(
             tooltip: l10n.translate('flip_board'),
             onPressed: () =>
                 setState(() => _isWhiteOrientation = !_isWhiteOrientation),
-            icon: const Icon(Icons.swap_vert_rounded),
+            icon: const Icon(Icons.swap_vert_sharp),
           ),
           _buildMenu(l10n),
         ],
       ),
-      // Everything fits on one screen: the board takes the space that the
-      // fixed rows around it leave free.
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        // The rows have fixed heights, which a very large font would burst.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.4,
           child: _ScrollWhenShort(
             minHeight: 560,
-            child: Column(
-              children: [
-                _buildResultBanner(),
-                const SizedBox(height: AppSpacing.sm),
-                _buildPlayerInfo(topPlayerName, topPlayerRating,
-                    !_isWhiteOrientation, topClock),
-                const SizedBox(height: AppSpacing.sm),
-                Expanded(
-                  child: LayoutBuilder(builder: (context, constraints) {
-                    const barWidth = 22.0;
-                    const gap = 6.0;
-                    final boardSize = math.max(
-                        0.0,
-                        math.min(constraints.maxWidth - barWidth - gap,
-                            constraints.maxHeight));
-                    return Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ValueListenableBuilder<_LiveEval?>(
-                            valueListenable: _live,
-                            builder: (context, live, _) {
-                              if (!_isLiveAnalysis) {
-                                final (text, value) =
-                                    _evalDisplay(staticCp, staticMate);
-                                return _buildEvalBar(
-                                    value, text, false, barWidth, boardSize);
-                              }
-                              final loading = live == null && _posKey != -1;
-                              final (text, value) =
-                                  _evalDisplay(live?.cp, live?.mate);
-                              return _buildEvalBar(
-                                  value, text, loading, barWidth, boardSize);
-                            },
-                          ),
-                          const SizedBox(width: gap),
-                          SizedBox(
-                            width: boardSize,
-                            height: boardSize,
-                            // Swipe to step through the moves.
-                            child: GestureDetector(
-                              onHorizontalDragEnd: (details) {
-                                final v = details.primaryVelocity ?? 0;
-                                if (v.abs() < 150) return;
-                                setState(_stopAutoplay);
-                                v < 0 ? _nextMove() : _prevMove();
-                              },
-                              child: RepaintBoundary(
-                                child: _buildBoard(
-                                    fromIndex, toIndex, highlightColor),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _buildPlayerInfo(bottomPlayerName, bottomPlayerRating,
-                    _isWhiteOrientation, bottomClock),
-                const SizedBox(height: AppSpacing.sm),
-                _buildAnalysis(l10n),
-                const SizedBox(height: AppSpacing.sm),
-                _variation.isEmpty ? _buildMoveStrip() : _buildVariationStrip(),
-                const SizedBox(height: AppSpacing.sm),
-                _buildControls(l10n),
-                const SizedBox(height: AppSpacing.sm),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) => _buildReview(
+                  constraints,
+                  staticCp,
+                  staticMate,
+                  _buildBoard(fromIndex, toIndex, highlightColor)),
             ),
           ),
         ),
@@ -1122,50 +1011,132 @@ class _GameReplayPageState extends State<GameReplayPage>
     );
   }
 
+  /// "Opponent, Blitz", or both names when the user did not play.
+  String _title(AppLocalizations l10n) {
+    final view = GameView(widget.gameData);
+    final mine = _myColor;
+    final names = mine == null
+        ? '${_playerName('white')} – ${_playerName('black')}'
+        : _playerName(mine == 'white' ? 'black' : 'white');
+    return '$names, ${GameView.speedLabel(view.speed, l10n)}';
+  }
+
+  /// Everything fits on one screen: the board takes the space that the rows
+  /// around it leave, up to the full width; the chart takes what is left.
+  Widget _buildReview(BoxConstraints constraints, double? staticCp,
+      int? staticMate, Widget board) {
+    final l10n = AppLocalizations.of(context)!;
+    final scale =
+        math.max(1.0, MediaQuery.textScalerOf(context).scale(10) / 10);
+    final playerHeight = 42 * scale;
+    final commentHeight = 62 * scale;
+    final stripHeight = 44 * scale;
+    const evalHeight = 8.0, controlsHeight = 56.0, chartHeight = 52.0;
+    final free = constraints.maxHeight -
+        2 * playerHeight -
+        commentHeight -
+        stripHeight -
+        evalHeight -
+        controlsHeight;
+    final boardSize =
+        math.max(0.0, math.min(constraints.maxWidth, free - chartHeight));
+
+    return ValueListenableBuilder<_LiveEval?>(
+      valueListenable: _live,
+      child: Center(
+        child: SizedBox(
+          width: boardSize,
+          height: boardSize,
+          // Swipe to step through the moves.
+          child: GestureDetector(
+            onHorizontalDragEnd: (details) {
+              final v = details.primaryVelocity ?? 0;
+              if (v.abs() < 150) return;
+              setState(_stopAutoplay);
+              v < 0 ? _nextMove() : _prevMove();
+            },
+            child: RepaintBoundary(child: board),
+          ),
+        ),
+      ),
+      builder: (context, live, board) {
+        final loading = _isLiveAnalysis && live == null && _posKey != -1;
+        final (evalText, whiteShare) = _isLiveAnalysis
+            ? _evalDisplay(live?.cp, live?.mate)
+            : _evalDisplay(staticCp, staticMate);
+        return Column(
+          children: [
+            SizedBox(
+                height: playerHeight,
+                child: _buildPlayerInfo(!_isWhiteOrientation)),
+            board!,
+            _buildEvalBar(whiteShare, evalHeight),
+            SizedBox(
+                height: playerHeight,
+                child: _buildPlayerInfo(_isWhiteOrientation)),
+            SizedBox(
+                height: commentHeight,
+                child: _buildComment(loading ? null : evalText)),
+            SizedBox(
+                height: math.min(free - boardSize, 150),
+                child: _buildAnalysis(l10n)),
+            SizedBox(
+                height: stripHeight,
+                child: _variation.isEmpty
+                    ? _buildMoveStrip()
+                    : _buildVariationStrip()),
+            const Spacer(),
+            SizedBox(height: controlsHeight, child: _buildControls(l10n)),
+          ],
+        );
+      },
+    );
+  }
+
   /// The evaluation chart, or the button that produces it.
   Widget _buildAnalysis(AppLocalizations l10n) {
     if (_analysis.isEmpty && _cachedAnalysis.isEmpty) {
-      return SizedBox(
-        height: 44,
-        width: double.infinity,
+      return Align(
+        alignment: Alignment.topCenter,
         child: _isLiveAnalysis
-            ? const Center(child: LinearProgressIndicator(minHeight: 3))
-            : OutlinedButton.icon(
-                onPressed: _movesSan.isEmpty ? null : _toggleLiveAnalysis,
-                icon: const Icon(Icons.memory, size: 18),
-                label: Text(l10n.translate('analyse_game')),
+            ? const LinearProgressIndicator(minHeight: 4)
+            : SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: _movesSan.isEmpty ? null : _toggleLiveAnalysis,
+                  icon: const Icon(Icons.memory_sharp, size: 22),
+                  label: Text(l10n.translate('analyse_game')),
+                ),
               ),
       );
     }
     final done = _cachedAnalysis.keys.where((k) => !Variation.isKey(k)).length;
     final total = _fens.length + 1;
-    return SizedBox(
-      width: double.infinity,
-      height: 64,
-      child: Stack(children: [
-        Positioned.fill(
-          child: EvaluationChart(
-            // Engine results override the server analysis.
-            analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
-            totalMoves: _movesSan.length,
-            currentMoveIndex: _currentMoveIndex,
-            onMoveSelected: _goTo,
-            quality: _quality,
-          ),
+    return Stack(children: [
+      Positioned.fill(
+        child: EvaluationChart(
+          // Engine results override the server analysis.
+          analysisData: {..._analysis.asMap(), ..._cachedAnalysis},
+          totalMoves: _movesSan.length,
+          currentMoveIndex: _currentMoveIndex,
+          onMoveSelected: _goTo,
+          quality: _quality,
         ),
-        // How much of the game the engine has gone through.
-        if (_isLiveAnalysis && done < total)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: LinearProgressIndicator(
-                value: done / total,
-                minHeight: 3,
-                backgroundColor: Colors.transparent),
-          ),
-      ]),
-    );
+      ),
+      // How much of the game the engine has gone through.
+      if (_isLiveAnalysis && done < total)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: LinearProgressIndicator(
+              value: done / total,
+              minHeight: 4,
+              color: AppColors.yellow,
+              backgroundColor: Colors.transparent),
+        ),
+    ]);
   }
 
   Widget _buildMenu(AppLocalizations l10n) {
@@ -1188,15 +1159,15 @@ class _GameReplayPageState extends State<GameReplayPage>
         if (_report != null)
           item(Icons.assessment_outlined, l10n.translate('report_title'),
               _showReport),
-        item(Icons.copy_rounded, l10n.translate('copy_pgn'),
+        item(Icons.copy_sharp, l10n.translate('copy_pgn'),
             () => _copy(buildPgn(widget.gameData, _movesSan))),
-        item(Icons.grid_on_rounded, l10n.translate('copy_fen'), () {
+        item(Icons.grid_on_sharp, l10n.translate('copy_fen'), () {
           final fen = _fenAt(_posKey);
           if (fen != null) _copy(fen);
         }),
         if (url != null)
           item(
-              Icons.open_in_new_rounded,
+              Icons.open_in_new_sharp,
               l10n.translate('open_on').replaceAll('{platform}',
                   url.contains('lichess.org') ? 'Lichess' : 'Chess.com'),
               () => _openOnline(url)),
@@ -1215,16 +1186,17 @@ class _GameReplayPageState extends State<GameReplayPage>
         .where((i) => _isWhiteMove(i) == white && _quality[i] == q)
         .length;
 
-    Widget cell(String value, {Color? color}) => Expanded(
+    Widget cell(String value, {Color? color = AppColors.textPrimary}) =>
+        Expanded(
           flex: 2,
           child: Text(value,
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: text.titleSmall
-                  ?.copyWith(color: color, fontFeatures: AppTheme.tabular)),
+              style: AppText.display(20, color: color)),
         );
-    Widget row(String label, String white, String black, {Color? color}) =>
+    Widget row(String label, String white, String black,
+            {Color? color = AppColors.textPrimary}) =>
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(children: [
@@ -1246,7 +1218,7 @@ class _GameReplayPageState extends State<GameReplayPage>
         builder: (_, controller) => ListView(
           controller: controller,
           padding: const EdgeInsets.fromLTRB(
-              AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.xl),
+              AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
           children: [
             Text(l10n.translate('report_title'), style: text.titleLarge),
             const SizedBox(height: AppSpacing.md),
@@ -1255,7 +1227,7 @@ class _GameReplayPageState extends State<GameReplayPage>
                 l10n.translate('accuracy'),
                 l10n.percent(report.white.accuracy / 100),
                 l10n.percent(report.black.accuracy / 100),
-                color: AppColors.primary),
+                color: AppColors.textPrimary),
             for (final q in MoveQuality.values.reversed)
               row('${l10n.translate('quality_${q.name}')} ${q.symbol}',
                   '${count(true, q)}', '${count(false, q)}',
@@ -1313,83 +1285,58 @@ class _GameReplayPageState extends State<GameReplayPage>
   }
 
   /// The side line in place of the game's moves: a way back, then its moves
-  /// in the accent colour so they cannot be mistaken for the game.
+  /// on dark squares so they cannot be mistaken for the game.
   Widget _buildVariationStrip() {
     final l10n = AppLocalizations.of(context)!;
     // Ply of the line's first move, counted from White's first.
     final firstPly = _currentMoveIndex + 1 + (_whiteStarts ? 0 : 1);
-    return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          Material(
-            color: AppColors.surface,
-            shape:
-                const StadiumBorder(side: BorderSide(color: AppColors.outline)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: _returnToGame,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.undo_rounded,
-                        size: 16, color: AppColors.textPrimary),
-                    const SizedBox(width: 6),
-                    Text(l10n.translate('back_to_game'),
-                        maxLines: 1,
-                        style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary)),
-                  ],
-                ),
-              ),
+    Widget cell(Widget child, Color color, VoidCallback onTap) => Material(
+          color: color,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(child: child),
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
-          for (int i = 0; i < _variation.length; i++)
-            Builder(builder: (context) {
-              final ply = firstPly + i;
-              final number = ply ~/ 2 + 1;
-              final san = _variation.sans[i];
-              final label = ply.isEven
-                  ? '$number. $san'
-                  : i == 0
-                      ? '$number… $san'
-                      : san;
-              final selected = i == _variation.cursor - 1;
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Material(
-                  color: selected
-                      ? AppColors.accent
-                      : AppColors.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _goToVariationMove(i),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Center(
-                        child: Text(label,
-                            maxLines: 1,
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: selected
-                                    ? Colors.black
-                                    : AppColors.textPrimary)),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-        ],
-      ),
+        );
+    return ListView(
+      scrollDirection: Axis.horizontal,
+      children: [
+        cell(
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.undo_sharp, size: 20),
+            const SizedBox(width: 6),
+            Text(l10n.translate('back_to_game'),
+                maxLines: 1, style: AppText.body(15, weight: 700)),
+          ]),
+          AppColors.cream,
+          _returnToGame,
+        ),
+        for (int i = 0; i < _variation.length; i++)
+          Builder(builder: (context) {
+            final ply = firstPly + i;
+            final number = ply ~/ 2 + 1;
+            final san = _variation.sans[i];
+            final label = ply.isEven
+                ? '$number. $san'
+                : i == 0
+                    ? '$number… $san'
+                    : san;
+            final selected = i == _variation.cursor - 1;
+            return cell(
+              Text(label,
+                  maxLines: 1,
+                  style: AppText.body(15,
+                      weight: 700,
+                      color: selected
+                          ? AppColors.textPrimary
+                          : AppColors.onGreen)),
+              selected ? AppColors.yellow : AppColors.greenLight,
+              () => _goToVariationMove(i),
+            );
+          }),
+      ],
     );
   }
 
@@ -1419,63 +1366,58 @@ class _GameReplayPageState extends State<GameReplayPage>
       WidgetsBinding.instance
           .addPostFrameCallback((_) => _scrollMoveStripToCurrent());
     }
-    return SizedBox(
-      height: 40,
-      child: ListView.builder(
-        controller: _moveStrip,
-        scrollDirection: Axis.horizontal,
-        itemExtent: _moveChipWidth,
-        itemCount: _movesSan.length,
-        itemBuilder: (context, i) {
-          final selected = i == _currentMoveIndex;
-          final white = _isWhiteMove(i);
-          final label = white || i == 0 ? _moveLabel(i) : _movesSan[i];
-          final quality = _quality[i];
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Material(
-              color: selected ? AppColors.primary : AppColors.surface,
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _goTo(i),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text.rich(
-                            TextSpan(text: label, children: [
-                              if (quality != null)
-                                TextSpan(
-                                    text: quality.symbol,
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: selected
-                                            ? Colors.black
-                                            : qualityColor(quality))),
-                            ]),
-                            maxLines: 1,
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? Colors.black
-                                    : white
-                                        ? AppColors.textPrimary
-                                        : AppColors.textSecondary)),
-                      ),
-                    ),
-                  ],
+    return ListView.builder(
+      controller: _moveStrip,
+      scrollDirection: Axis.horizontal,
+      itemExtent: _moveChipWidth,
+      itemCount: _movesSan.length,
+      itemBuilder: (context, i) {
+        final selected = i == _currentMoveIndex;
+        final white = _isWhiteMove(i);
+        final label = white || i == 0 ? _moveLabel(i) : _movesSan[i];
+        final quality = _quality[i];
+        // The current move is green, or yellow when it is an error.
+        final background = !selected
+            ? stripe(white ? 0 : 1)
+            : quality == null
+                ? AppColors.green
+                : AppColors.yellow;
+        final color = selected && quality == null
+            ? AppColors.onGreen
+            : AppColors.textPrimary;
+        return Semantics(
+          button: true,
+          selected: selected,
+          child: Material(
+            color: background,
+            child: InkWell(
+              onTap: () => _goTo(i),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text.rich(
+                        TextSpan(text: label, children: [
+                          if (quality != null)
+                            TextSpan(
+                                text: quality.symbol,
+                                style: TextStyle(
+                                    color: selected
+                                        ? color
+                                        : qualityColor(quality))),
+                        ]),
+                        maxLines: 1,
+                        style: AppText.body(15,
+                            weight: selected || quality != null ? 700 : 500,
+                            color: color)),
+                  ),
                 ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1492,109 +1434,74 @@ class _GameReplayPageState extends State<GameReplayPage>
           setState(_stopAutoplay);
           step();
         };
+    int cells = 0;
     Widget button(IconData icon, String tooltipKey, VoidCallback? onPressed,
-            {Color color = AppColors.textPrimary}) =>
-        Expanded(
+        {bool accent = false}) {
+      final dark = (cells++).isEven;
+      final color = accent ? AppColors.textPrimary : AppColors.onGreen;
+      return Expanded(
+        child: Material(
+          color: accent
+              ? AppColors.yellow
+              : dark
+                  ? AppColors.green
+                  : AppColors.greenLight,
           child: IconButton(
             onPressed: onPressed,
             tooltip: l10n.translate(tooltipKey),
             icon: Icon(icon),
-            iconSize: 28,
+            iconSize: 30,
             color: color,
-            disabledColor: AppColors.textMuted,
-            constraints: const BoxConstraints(minHeight: 52),
+            disabledColor: color.withValues(alpha: 0.35),
+            style: IconButton.styleFrom(shape: const RoundedRectangleBorder()),
           ),
-        );
+        ),
+      );
+    }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radius),
-        border: Border.all(color: AppColors.outline),
-      ),
-      child: Row(
-        children: [
-          button(Icons.first_page_rounded, 'move_first',
-              atStart ? null : () => _goTo(-1)),
-          button(Icons.chevron_left_rounded, 'move_prev',
-              atStart ? null : manual(_prevMove)),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        button(Icons.first_page_sharp, 'move_first',
+            atStart ? null : () => _goTo(-1)),
+        button(Icons.chevron_left_sharp, 'move_prev',
+            atStart ? null : manual(_prevMove)),
+        button(
+            _autoplay == null ? Icons.play_arrow_sharp : Icons.pause_sharp,
+            _autoplay == null ? 'play' : 'pause',
+            hasLine || _movesSan.isEmpty ? null : _toggleAutoplay),
+        button(Icons.chevron_right_sharp, 'move_next',
+            atEnd ? null : manual(_nextMove)),
+        button(
+            Icons.last_page_sharp,
+            'move_last',
+            atEnd
+                ? null
+                : hasLine
+                    ? () => _goToVariationMove(_variation.length - 1)
+                    : () => _goTo(_movesSan.length - 1)),
+        if (mistake != null)
           button(
-              _autoplay == null
-                  ? Icons.play_arrow_rounded
-                  : Icons.pause_rounded,
-              _autoplay == null ? 'play' : 'pause',
-              hasLine || _movesSan.isEmpty ? null : _toggleAutoplay),
-          button(Icons.chevron_right_rounded, 'move_next',
-              atEnd ? null : manual(_nextMove)),
-          button(
-              Icons.last_page_rounded,
-              'move_last',
-              atEnd
-                  ? null
-                  : hasLine
-                      ? () => _goToVariationMove(_variation.length - 1)
-                      : () => _goTo(_movesSan.length - 1)),
-          if (mistake != null)
-            button(Icons.report_gmailerrorred_rounded, 'next_mistake',
-                () => _goTo(mistake),
-                color: AppColors.warning),
-        ],
-      ),
+              Icons.priority_high_sharp, 'next_mistake', () => _goTo(mistake),
+              accent: true),
+      ],
     );
   }
 
-  Widget _buildEvalBar(double whiteWinChance, String evalText, bool isLoading,
-      double width, double height) {
-    final whiteFlex = (whiteWinChance * 1000).round().clamp(0, 1000);
-    final whiteOnTop = !_isWhiteOrientation;
-    final whitePart = Expanded(
-        flex: whiteFlex, child: Container(color: const Color(0xFFE8ECEF)));
-    final blackPart = Expanded(
-        flex: 1000 - whiteFlex,
-        child: Container(color: const Color(0xFF2B3238)));
-
-    return SizedBox(
-      width: width,
-      height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: Stack(
-          children: [
-            Column(
-                children: whiteOnTop
-                    ? [whitePart, blackPart]
-                    : [blackPart, whitePart]),
-            // The number sits at the bottom, on a pill readable over either
-            // colour.
-            Positioned(
-              left: 1,
-              right: 1,
-              bottom: 3,
-              child: isLoading
-                  ? const Center(
-                      child: SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 2)))
-                  : Container(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      decoration: BoxDecoration(
-                          color: AppColors.background.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(4)),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(evalText,
-                            maxLines: 1,
-                            textScaler: TextScaler.noScaling,
-                            style: const TextStyle(
-                                color: AppColors.textPrimary,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-            ),
-          ],
-        ),
+  /// White's chance as the light part of a line under the board. The number
+  /// is in the comment.
+  Widget _buildEvalBar(double whiteWinChance, double height) {
+    final white = (whiteWinChance * 1000).round().clamp(0, 1000);
+    return ExcludeSemantics(
+      child: SizedBox(
+        height: height,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+              flex: white, child: const ColoredBox(color: AppColors.cream)),
+          Expanded(
+              flex: 1000 - white,
+              child: const ColoredBox(color: AppColors.textPrimary)),
+        ]),
       ),
     );
   }
@@ -1617,14 +1524,11 @@ class _GameReplayPageState extends State<GameReplayPage>
 
   Widget _buildBoard(
       int? highlightFrom, int? highlightTo, Color? highlightColor) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
+    return SizedBox.expand(
       child: LayoutBuilder(builder: (context, constraints) {
         final squareSize = constraints.maxWidth / 8;
-        final coordStyle = TextStyle(
-            fontSize: math.max(8, squareSize * 0.2),
-            height: 1,
-            fontWeight: FontWeight.w700);
+        final coordStyle = AppText.display(math.max(9, squareSize * 0.23),
+            weight: 700, height: 1);
 
         return Stack(
           children: [
@@ -1651,7 +1555,7 @@ class _GameReplayPageState extends State<GameReplayPage>
                 }
 
                 if (_selectedSquare == actualIndex) {
-                  cellColor = AppColors.primary.withValues(alpha: 0.55);
+                  cellColor = AppColors.green.withValues(alpha: 0.7);
                 }
                 final legal = _legalMoves.contains(actualIndex);
                 final occupied =
@@ -1713,8 +1617,8 @@ class _GameReplayPageState extends State<GameReplayPage>
                 height: squareSize,
                 child: IgnorePointer(
                     child: Center(
-                  child: _getPieceWidgetByType(
-                      p.type, p.isWhite, squareSize * 0.88),
+                  child: ChessPiece(p.type,
+                      white: p.isWhite, size: squareSize * 0.88),
                 )),
               );
             }),
@@ -1777,127 +1681,90 @@ class _GameReplayPageState extends State<GameReplayPage>
     );
   }
 
-  Widget _buildPlayerInfo(
-      String name, dynamic rating, bool isWhite, String time) {
+  Widget _buildPlayerInfo(bool isWhite) {
+    final l10n = AppLocalizations.of(context)!;
     final text = Theme.of(context).textTheme;
-    return Row(
-      children: [
-        Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-              color: isWhite ? Colors.white : Colors.black,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.textMuted)),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall?.copyWith(fontSize: 15)),
-              ),
-              if (rating != null) ...[
-                const SizedBox(width: 6),
-                Text('$rating',
-                    maxLines: 1,
-                    style: text.bodySmall
-                        ?.copyWith(fontFeatures: AppTheme.tabular)),
+    final color = isWhite ? 'white' : 'black';
+    final rating = widget.gameData['players']?[color]?['rating'];
+    return Padding(
+      padding: const EdgeInsets.only(left: 10, right: AppSpacing.md),
+      child: Row(
+        children: [
+          ChessPiece('p', white: isWhite, size: 32),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(_playerName(color),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.titleSmall),
+                ),
+                if (rating != null) ...[
+                  const SizedBox(width: 7),
+                  Text('$rating', maxLines: 1, style: text.bodySmall),
+                ],
               ],
-            ],
-          ),
-        ),
-        if (_report case final report?) ...[
-          const SizedBox(width: AppSpacing.sm),
-          Tooltip(
-            message: AppLocalizations.of(context)!.translate('accuracy'),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: _showReport,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.gps_fixed,
-                      size: 14, color: AppColors.primary),
-                  const SizedBox(width: 4),
-                  Text(
-                      AppLocalizations.of(context)!.percent(
-                          (isWhite ? report.white : report.black).accuracy /
-                              100),
-                      style: text.titleSmall?.copyWith(
-                          color: AppColors.primary,
-                          fontFeatures: AppTheme.tabular)),
-                ]),
-              ),
             ),
           ),
+          if (_report case final report?)
+            Tooltip(
+              message: l10n.translate('accuracy'),
+              child: InkWell(
+                onTap: _showReport,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.gps_fixed_sharp, size: 16),
+                    const SizedBox(width: 5),
+                    Text(
+                        l10n.percent(
+                            (isWhite ? report.white : report.black).accuracy /
+                                100),
+                        style: text.titleSmall),
+                  ]),
+                ),
+              ),
+            ),
+          // Correspondence games have no clock.
+          if (_clocks.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              color: AppColors.creamDark,
+              child: Text(_getClock(isWhite),
+                  maxLines: 1, style: AppText.display(23, height: 1.15)),
+            ),
         ],
-        // Correspondence games have no clock.
-        if (_clocks.isNotEmpty) ...[
-          const SizedBox(width: AppSpacing.sm),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-                color: AppColors.surfaceHigh,
-                borderRadius: BorderRadius.circular(8)),
-            child: Text(time,
-                maxLines: 1,
-                style: text.titleSmall
-                    ?.copyWith(fontSize: 15, fontFeatures: AppTheme.tabular)),
-          ),
-        ],
-      ],
+      ),
     );
   }
 
-  /// One line: who won and how the game ended.
-  Widget _buildResultBanner() {
-    final l10n = AppLocalizations.of(context)!;
+  /// The colour the user played, null in a game between others.
+  String? get _myColor {
+    final me = widget.currentUsername.trim().toLowerCase();
+    for (final color in const ['white', 'black']) {
+      final name = widget.gameData['players']?[color]?['user']?['name'];
+      if (name?.toString().trim().toLowerCase() == me) return color;
+    }
+    return null;
+  }
+
+  /// "Won · Checkmate", null for a game without a known end.
+  String? _resultText(AppLocalizations l10n) {
     final winner = widget.gameData['winner']?.toString().toLowerCase();
     final status = widget.gameData['status']?.toString().toLowerCase();
-    if (winner == null && status == null) return const SizedBox.shrink();
-
-    final whiteName = widget.gameData['players']?['white']?['user']?['name']
-            ?.toString()
-            .trim()
-            .toLowerCase() ??
-        '';
-    final blackName = widget.gameData['players']?['black']?['user']?['name']
-            ?.toString()
-            .trim()
-            .toLowerCase() ??
-        '';
-    final me = widget.currentUsername.trim().toLowerCase();
-    final myColor = me == whiteName
-        ? 'white'
-        : me == blackName
-            ? 'black'
-            : null;
-
-    final String result;
-    final Color color;
-    final IconData icon;
-    if (winner == null || winner == 'draw') {
-      result = l10n.translate('draw');
-      color = AppColors.textSecondary;
-      icon = Icons.handshake_outlined;
-    } else if (myColor == null) {
-      result = l10n.translate(winner == 'white' ? 'white_won' : 'black_won');
-      color = AppColors.textPrimary;
-      icon = Icons.emoji_events_outlined;
-    } else if (winner == myColor) {
-      result = l10n.translate('win');
-      color = AppColors.success;
-      icon = Icons.emoji_events_outlined;
-    } else {
-      result = l10n.translate('loss');
-      color = AppColors.error;
-      icon = Icons.close_rounded;
-    }
-
+    if (winner == null && status == null) return null;
+    final result = l10n.translate(winner == null || winner == 'draw'
+        ? 'draw'
+        : _myColor == null
+            ? '${winner}_won'
+            : winner == _myColor
+                ? 'win'
+                : 'loss');
     const details = {
       'mate': 'by_mate',
       'resign': 'by_resign',
@@ -1906,65 +1773,70 @@ class _GameReplayPageState extends State<GameReplayPage>
       'draw': 'by_agreement',
       'stalemate': 'by_stalemate',
     };
-    final detailKey = details[status];
-    final label =
-        detailKey == null ? result : '$result · ${l10n.translate(detailKey)}';
+    final detail = details[status];
+    return detail == null ? result : '$result · ${l10n.translate(detail)}';
+  }
 
-    // Under the result: the error just played, otherwise the opening.
-    final opening = GameView(widget.gameData).openingName;
+  /// What there is to say about the position: the error just played,
+  /// otherwise how the game ended and its opening. [eval] is on the right,
+  /// null while the engine is thinking.
+  Widget _buildComment(String? eval) {
+    final l10n = AppLocalizations.of(context)!;
     final quality = _inVariation ? null : _quality[_currentMoveIndex];
-    String? comment;
+    final opening = GameView(widget.gameData).openingName;
+    final String title;
+    final String? subtitle;
     if (quality != null) {
       final better = _betterMove(_currentMoveIndex);
-      comment = [
-        '${_moveLabel(_currentMoveIndex)}${quality.symbol} '
-            '${l10n.translate('quality_${quality.name}')}',
-        if (better != null)
-          l10n.translate('better_was').replaceAll('{move}', better),
-      ].join(' · ');
+      title = '${_moveLabel(_currentMoveIndex)}${quality.symbol} '
+          '${l10n.translate('quality_${quality.name}')}';
+      subtitle = better == null
+          ? opening
+          : l10n.translate('better_was').replaceAll('{move}', better);
+    } else {
+      final result = _resultText(l10n);
+      title = result ?? opening ?? l10n.translate('game_review');
+      subtitle = result == null ? null : opening;
     }
 
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-      decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppSpacing.radiusSmall)),
-      child: Column(children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 18),
-            const SizedBox(width: AppSpacing.sm),
-            Flexible(
-              child: Text(label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: color, fontSize: 14, fontWeight: FontWeight.w600)),
-            ),
-          ],
-        ),
-        if (opening != null || _quality.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(comment ?? opening ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight:
-                        comment == null ? FontWeight.w400 : FontWeight.w600,
-                    color: quality == null
-                        ? AppColors.textSecondary
-                        : qualityColor(quality))),
+      color: quality == null ? AppColors.cream : AppColors.yellow,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      child: Row(children: [
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(title,
+                    maxLines: 1, style: AppText.display(25, height: 1.1)),
+              ),
+              if (subtitle != null)
+                Text(subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(15, height: 1.25)),
+            ],
           ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Tooltip(
+          message: l10n.translate('evaluation'),
+          child: eval == null
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 3))
+              : Text(eval, maxLines: 1, style: AppText.display(27)),
+        ),
       ]),
     );
   }
 }
 
-/// A translucent arrow from one square's centre to another's.
+/// An arrow from one square's centre to another's.
 class _ArrowPainter extends CustomPainter {
   final Offset from;
   final Offset to;
@@ -1990,8 +1862,15 @@ class _ArrowPainter extends CustomPainter {
         neck - normal * half,
         from - normal * half,
       ], true);
-    canvas.drawPath(
-        path, Paint()..color = const Color(0xFF15803D).withValues(alpha: 0.75));
+    canvas
+      ..drawPath(path, Paint()..color = AppColors.yellow)
+      ..drawPath(
+          path,
+          Paint()
+            ..color = AppColors.textPrimary
+            ..style = PaintingStyle.stroke
+            ..strokeJoin = StrokeJoin.round
+            ..strokeWidth = squareSize * 0.035);
   }
 
   @override

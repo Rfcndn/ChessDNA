@@ -13,7 +13,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget app(Widget body) => MaterialApp(
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.theme,
       locale: const Locale('en', 'US'),
       supportedLocales: const [Locale('en', 'US'), Locale('tr', 'TR')],
       localizationsDelegates: const [
@@ -203,11 +203,11 @@ void main() {
       expect(find.byType(FilledButton), findsNothing);
     });
 
-    testWidgets('OutcomeBadge shows its label', (tester) async {
-      await tester.pumpWidget(
-          app(const OutcomeBadge(outcome: GameOutcome.win, label: 'Won')));
+    testWidgets('ResultSquare is read out in words', (tester) async {
+      await tester.pumpWidget(app(const ResultSquare(GameOutcome.draw)));
       await tester.pumpAndSettle();
-      expect(find.text('Won'), findsOneWidget);
+      expect(find.text('½'), findsOneWidget);
+      expect(find.bySemanticsLabel('Draw'), findsOneWidget);
     });
   });
 

@@ -1,7 +1,7 @@
 name: chessdna
 description: "Chess playstyle DNA: per-piece strength, grandmaster style matching and unified Lichess + Chess.com games."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -36,7 +36,7 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: "assets/icon.png"
-  adaptive_icon_background: "#0E1214"
+  adaptive_icon_background: "#17402F"
   adaptive_icon_foreground: "assets/icon/icon_foreground.png"
   min_sdk_android: 24
 
@@ -46,4 +46,12 @@ flutter:
   assets:
     - assets/icon.png
     - assets/dna/gm_classical.json
+    - assets/fonts/OFL.txt
     - LICENSE
+  fonts:
+    - family: Sofia Sans
+      fonts:
+        - asset: assets/fonts/SofiaSans.ttf
+    - family: Sofia Sans Condensed
+      fonts:
+        - asset: assets/fonts/SofiaSansCondensed.ttf

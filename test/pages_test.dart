@@ -7,6 +7,7 @@ import 'package:chessdna/pages/dashboard_page.dart';
 import 'package:chessdna/pages/game_list_page.dart';
 import 'package:chessdna/services/game_repository.dart';
 import 'package:chessdna/theme/app_theme.dart';
+import 'package:chessdna/widgets/app_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fakes.dart';
 
 Widget app(Widget body) => MaterialApp(
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.theme,
       locale: const Locale('en', 'US'),
       supportedLocales: const [Locale('en', 'US'), Locale('tr', 'TR')],
       localizationsDelegates: const [
@@ -26,6 +27,14 @@ Widget app(Widget body) => MaterialApp(
       home: Scaffold(body: body),
     );
 
+/// Opens the menu that shows [current] and picks [option].
+Future<void> choose(WidgetTester tester, String current, String option) async {
+  await tester.tap(find.widgetWithText(FilterCell, current));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late FakeLichess lichess;
   late FakeChessCom chessCom;
@@ -33,6 +42,11 @@ void main() {
   late GameRepository repo;
 
   setUp(() {
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.single
+          ..physicalSize = const Size(400, 860)
+          ..devicePixelRatio = 1;
+    addTearDown(view.reset);
     lichess = FakeLichess();
     chessCom = FakeChessCom();
     storage = MemoryStorage();
@@ -84,16 +98,13 @@ void main() {
       expect(find.text('Load older games'), findsNothing);
 
       // One platform alone shows everything it has.
-      await tester.tap(find.text('Chess.com'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'Both accounts', 'Chess.com');
       expect(
           shownOpponents(tester,
               ['LichessNew', 'ChessComMid', 'LichessOld', 'ChessComOldest']),
           ['ChessComMid', 'ChessComOldest']);
 
-      // Tapping it again returns to all accounts.
-      await tester.tap(find.text('Chess.com'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'Chess.com', 'Both accounts');
       expect(find.text('LichessNew'), findsOneWidget);
     });
 
@@ -145,8 +156,7 @@ void main() {
       // With one account there is no platform chip.
       expect(find.text('Lichess'), findsNothing);
 
-      await tester.tap(find.text('Rapid'));
-      await tester.pumpAndSettle();
+      await choose(tester, 'All speeds', 'Rapid');
       expect(find.text('BlitzGuy'), findsNothing);
       expect(find.text('RapidGuy'), findsOneWidget);
     });
@@ -162,9 +172,11 @@ void main() {
 
       await tester.pumpWidget(app(const GameListPage()));
       await tester.pumpAndSettle();
-      expect(find.text('Won'), findsOneWidget);
-      expect(find.text('Lost'), findsOneWidget);
-      expect(find.text('Draw'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('½'), findsOneWidget);
+      // Read out as words.
+      expect(find.bySemanticsLabel(RegExp('Won')), findsOneWidget);
     });
   });
 
@@ -175,7 +187,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Which grandmaster do you play like?'), findsOneWidget);
-      expect(find.text('Connect'), findsNWidgets(2));
+      expect(find.text('Connect Lichess account'), findsOneWidget);
+      expect(find.text('Connect Chess.com account'), findsOneWidget);
     });
 
     testWidgets('hides provisional ratings of unplayed time controls',
@@ -199,7 +212,7 @@ void main() {
       expect(find.text('–'), findsNWidgets(2));
       // The welcome text is gone once an account is connected.
       expect(find.text('Which grandmaster do you play like?'), findsNothing);
-      expect(find.text('Rival'), findsOneWidget); // latest game
+      expect(find.textContaining('Rival · '), findsOneWidget); // latest game
     });
   });
 

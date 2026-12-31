@@ -12,8 +12,8 @@ import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/chess_piece.dart';
 import '../widgets/connect_prompt.dart';
-import '../widgets/platform_icon.dart';
 import '../widgets/record_bar.dart';
 import 'game_replay_page.dart';
 
@@ -26,7 +26,6 @@ class StatsPage extends StatefulWidget {
 }
 
 class _StatsPageState extends State<StatsPage> {
-  static const _speeds = ['all', 'bullet', 'blitz', 'rapid', 'classical'];
   static const _periods = [0, 30, 90];
 
   /// Openings listed before "show more".
@@ -98,9 +97,7 @@ class _StatsPageState extends State<StatsPage> {
         final connected =
             GamePlatform.values.where((p) => _repo.of(p).isConnected).toList();
         if (connected.isEmpty) {
-          return ConnectPrompt(
-              icon: Icons.bar_chart_rounded,
-              message: _l10n.translate('stats_connect_hint'));
+          return ConnectPrompt(message: _l10n.translate('stats_connect_hint'));
         }
         final platforms =
             connected.contains(_platform) ? [_platform!] : connected;
@@ -109,9 +106,26 @@ class _StatsPageState extends State<StatsPage> {
             connected: connected,
             platform: connected.contains(_platform) ? _platform : null,
             onPlatform: (p) => setState(() => _platform = p),
-            speeds: _speeds,
             speed: _speed,
             onSpeed: (s) => setState(() => _speed = s),
+            more: [
+              MenuCell<int>(
+                tooltip: _l10n.translate('stats_period'),
+                options: [
+                  for (final d in _periods)
+                    (
+                      d,
+                      d == 0
+                          ? _l10n.translate('period_all')
+                          : _l10n
+                              .translate('period_days')
+                              .replaceAll('{n}', '$d')
+                    ),
+                ],
+                selected: _days,
+                onChanged: (d) => setState(() => _days = d),
+              ),
+            ],
           ),
           Expanded(child: _content(platforms)),
         ]);
@@ -140,224 +154,218 @@ class _StatsPageState extends State<StatsPage> {
     }
 
     final stats = _statsFor(platforms);
-    const gap = SizedBox(height: AppSpacing.xl);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, AppSpacing.xl),
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
       children: [
-        _periodSelector(),
-        const SizedBox(height: AppSpacing.lg),
         if (stats.overall.total == 0)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-            child: EmptyState(
-                icon: Icons.filter_list_off,
-                title: _l10n.translate('stats_no_match')),
-          )
+          EmptyState(
+              icon: Icons.filter_list_off_sharp,
+              title: _l10n.translate('stats_no_match'))
         else ...[
           _overview(stats),
-          if (stats.ratings.isNotEmpty) ...[gap, _ratings(stats)],
-          if (stats.whiteOpenings.isNotEmpty ||
-              stats.blackOpenings.isNotEmpty) ...[gap, _openings(stats)],
-          gap,
-          _recordTable('stats_opponents', [
-            for (final s in OpponentStrength.values)
-              ('strength_${s.name}', null, stats.byStrength[s]!),
-          ]),
+          if (stats.ratings.isNotEmpty) _ratings(stats),
+          if (stats.whiteOpenings.isNotEmpty || stats.blackOpenings.isNotEmpty)
+            _openings(stats),
+          SectionHeader(_l10n.translate('stats_opponents')),
+          for (final (i, s) in OpponentStrength.values
+              .where((s) => stats.byStrength[s]!.total > 0)
+              .indexed)
+            _recordRow(
+                i, _l10n.translate('strength_${s.name}'), stats.byStrength[s]!),
           if (_speed == 'all' && stats.bySpeed.length > 1) ...[
-            gap,
-            _recordTable('stats_speeds', [
+            SectionHeader(_l10n.translate('stats_speeds')),
+            _recordSquares([
               for (final s
                   in stats.bySpeed.entries.toList()
                     ..sort((a, b) => b.value.total.compareTo(a.value.total)))
-                ('speed_${s.key}', GameView.speedIcon(s.key), s.value),
-            ]),
+                (GameView.speedLabel(s.key, _l10n), null, s.value),
+            ], darkFirst: false),
           ],
-          gap,
-          _recordTable('stats_day', [
-            (
-              'day_morning',
-              Icons.wb_twilight_rounded,
-              stats.byDayPart[DayPart.morning]!
-            ),
-            (
-              'day_afternoon',
-              Icons.wb_sunny_outlined,
-              stats.byDayPart[DayPart.afternoon]!
-            ),
-            (
-              'day_evening',
-              Icons.nights_stay_outlined,
-              stats.byDayPart[DayPart.evening]!
-            ),
-            (
-              'day_night',
-              Icons.bedtime_outlined,
-              stats.byDayPart[DayPart.night]!
-            ),
-          ]),
-          gap,
+          SectionHeader(_l10n.translate('stats_day')),
+          _recordSquares([
+            for (final part in DayPart.values)
+              (
+                _l10n.translate('part_${part.name}'),
+                _l10n.translate('day_${part.name}'),
+                stats.byDayPart[part]!
+              ),
+          ], darkFirst: true),
           _endings(stats),
-          if (stats.bestWin != null) ...[gap, _bestWin(stats)],
+          if (stats.bestWin != null) _bestWin(stats),
         ],
-        if (platforms.any(_repo.canLoadMore)) ...[
-          const SizedBox(height: AppSpacing.lg),
-          _loadMoreButton(platforms),
-        ],
+        if (platforms.any(_repo.canLoadMore)) _loadMoreButton(platforms),
       ],
     );
   }
 
   Widget _loadMoreButton(List<GamePlatform> platforms) {
     final loading = platforms.any((p) => _repo.of(p).loadingMore);
-    return Column(children: [
-      Text(_l10n.translate('stats_loaded_hint'),
-          textAlign: TextAlign.center, style: _text.bodySmall),
-      TextButton.icon(
-        onPressed: loading ? null : () => _loadMore(platforms),
-        icon: loading
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.expand_more_rounded),
-        label: Text(_l10n.translate('load_older_games')),
-      ),
-    ]);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 0),
+      child: Column(children: [
+        Text(_l10n.translate('stats_loaded_hint'),
+            textAlign: TextAlign.center, style: _text.bodySmall),
+        TextButton.icon(
+          onPressed: loading ? null : () => _loadMore(platforms),
+          icon: loading
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.expand_more_sharp),
+          label: Text(_l10n.translate('load_older_games')),
+        ),
+      ]),
+    );
   }
 
-  Widget _periodSelector() => SizedBox(
-        width: double.infinity,
-        child: SegmentedButton<int>(
-          showSelectedIcon: false,
-          segments: [
-            for (final d in _periods)
-              ButtonSegment(
-                  value: d,
-                  label: Text(
-                      d == 0
-                          ? _l10n.translate('period_all')
-                          : _l10n
-                              .translate('period_days')
-                              .replaceAll('{n}', '$d'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis)),
-          ],
-          selected: {_days},
-          onSelectionChanged: (s) => setState(() => _days = s.first),
-        ),
-      );
+  String _games(int n) =>
+      _l10n.translate('games_count').replaceAll('{n}', '$n');
 
   // --------------------------------------------------------------- overview
 
   Widget _overview(GameStats stats) {
     final r = stats.overall;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
+    // Tournament style: a draw is half a point.
+    final whole = r.wins + r.draws ~/ 2;
+    final points = r.draws.isEven
+        ? '$whole'
+        : whole == 0
+            ? '½'
+            : '$whole½';
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              flex: 5,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(_l10n.percent(r.score),
+                    style: AppText.display(88, weight: 900, height: 1)),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              flex: 4,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(_l10n.translate('stats_score'),
-                        style: _text.bodySmall),
-                    Text(_l10n.percent(r.score),
-                        style: _text.headlineSmall?.copyWith(
-                            fontSize: 34, fontFeatures: AppTheme.tabular)),
+                    Text(
+                        _l10n
+                            .translate('points_of')
+                            .replaceAll('{points}', points)
+                            .replaceAll('{n}', '${r.total}'),
+                        textAlign: TextAlign.end,
+                        style: AppText.display(25)),
+                    Text(_l10n.translate('draw_half'),
+                        textAlign: TextAlign.end, style: _text.bodySmall),
                   ],
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+      RecordBar(r, height: 46, numbers: true),
+      ExcludeSemantics(
+        child: Padding(
+          padding:
+              const EdgeInsets.fromLTRB(AppSpacing.lg, 6, AppSpacing.lg, 14),
+          child: Row(children: [
+            for (final (i, (key, color)) in const [
+              ('wins', AppColors.success),
+              ('draws', AppColors.drawn),
+              ('losses', AppColors.error)
+            ].indexed)
               Expanded(
-                  child: Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                    _l10n
-                        .translate('games_count')
-                        .replaceAll('{n}', '${r.total}'),
-                    textAlign: TextAlign.end,
-                    style: _text.bodyMedium
-                        ?.copyWith(color: AppColors.textSecondary)),
-              )),
+                child: Row(
+                  mainAxisAlignment: const [
+                    MainAxisAlignment.start,
+                    MainAxisAlignment.center,
+                    MainAxisAlignment.end
+                  ][i],
+                  children: [
+                    Container(width: 10, height: 10, color: color),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: FittedLabel(_l10n.translate(key), _text.bodySmall),
+                    ),
+                  ],
+                ),
+              ),
+          ]),
+        ),
+      ),
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: _colorCell(true, stats.asWhite)),
+          Expanded(child: _colorCell(false, stats.asBlack)),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 14, AppSpacing.lg, 0),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _figure('stats_streak_now', _streakText(stats))),
+          const SizedBox(width: AppSpacing.lg),
+          Expanded(
+              child: _figure(
+                  'stats_streak_best', _l10n.wins(stats.longestWinStreak))),
+        ]),
+      ),
+    ]);
+  }
+
+  String _streakText(GameStats stats) => _l10n
+      .translate(switch (stats.currentOutcome) {
+        GameOutcome.win => 'won_count',
+        GameOutcome.loss => 'lost_count',
+        _ => 'draw_count',
+      })
+      .replaceAll('{n}', '${stats.currentStreak}');
+
+  Widget _figure(String key, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: AppText.display(25)),
+          Text(_l10n.translate(key), style: _text.bodySmall),
+        ],
+      );
+
+  Widget _colorCell(bool white, Record r) {
+    final color = white ? AppColors.textPrimary : AppColors.onGreen;
+    return Container(
+      color: white ? AppColors.cream : AppColors.greenLight,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+      child: Row(children: [
+        ChessPiece('k', white: white, size: 62),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(r.total == 0 ? '–' : _l10n.percent(r.score),
+                    style: AppText.display(38, height: 1, color: color)),
+              ),
+              FittedLabel(
+                  _l10n.translate(white ? 'stats_as_white' : 'stats_as_black'),
+                  AppText.body(15, weight: 600, color: color)),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          RecordBar(r, height: 10),
-          const SizedBox(height: AppSpacing.sm),
-          Text(_l10n.record(r), style: _text.bodySmall),
-          const Divider(height: AppSpacing.xl * 1.4),
-          Row(children: [
-            Expanded(
-                child: _colorCell('player_white', Colors.white, stats.asWhite)),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-                child: _colorCell('player_black', Colors.black, stats.asBlack)),
-          ]),
-          const Divider(height: AppSpacing.xl * 1.4),
-          Row(children: [
-            Expanded(
-                child: _figure('stats_streak_now', _streakText(stats),
-                    color: GameView.outcomeColor(
-                        stats.currentOutcome ?? GameOutcome.draw))),
-            const SizedBox(width: AppSpacing.lg),
-            Expanded(
-                child: _figure(
-                    'stats_streak_best', _l10n.wins(stats.longestWinStreak))),
-          ]),
-        ],
-      ),
+        ),
+      ]),
     );
   }
-
-  String _streakText(GameStats stats) {
-    final n = '${stats.currentStreak}';
-    return _l10n
-        .translate(switch (stats.currentOutcome) {
-          GameOutcome.win => 'won_count',
-          GameOutcome.loss => 'lost_count',
-          _ => 'draw_count',
-        })
-        .replaceAll('{n}', n);
-  }
-
-  Widget _figure(String key, String value, {Color? color}) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(_l10n.translate(key), style: _text.bodySmall),
-          const SizedBox(height: 2),
-          Text(value, style: _text.titleMedium?.copyWith(color: color)),
-        ],
-      );
-
-  Widget _colorCell(String key, Color color, Record r) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.textMuted)),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-                child: Text(_l10n.translate(key),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _text.bodySmall)),
-            Text(r.total == 0 ? '–' : _l10n.percent(r.score),
-                style:
-                    _text.titleSmall?.copyWith(fontFeatures: AppTheme.tabular)),
-          ]),
-          const SizedBox(height: 6),
-          RecordBar(r, height: 6),
-        ],
-      );
 
   // ---------------------------------------------------------------- ratings
 
@@ -365,7 +373,6 @@ class _StatsPageState extends State<StatsPage> {
     final index = _series < stats.ratings.length ? _series : 0;
     final series = stats.ratings[index];
     final change = series.change;
-    final color = change >= 0 ? AppColors.success : AppColors.error;
 
     // Half the points of a long history are invisible on a phone.
     final step = math.max(1, series.points.length ~/ 150);
@@ -379,123 +386,141 @@ class _StatsPageState extends State<StatsPage> {
     final pad = math.max(10.0, (high - low) * 0.12);
     final locale = Localizations.localeOf(context).toString();
     final date = DateFormat.yMMMd(locale);
+    final names = [
+      for (final (i, r) in stats.ratings.indexed)
+        (
+          i,
+          '${GamePlatform.values.byName(r.source).label} '
+              '${GameView.speedLabel(r.speed, _l10n)}'
+        ),
+    ];
+    void choose(int i) => setState(() => _series = i);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(_l10n.translate('stats_rating')),
-        if (stats.ratings.length > 1)
-          SizedBox(
-            height: AppChip.rowHeight,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (int i = 0; i < stats.ratings.length; i++)
-                AppChip(
-                  selected: i == index,
-                  label: GameView.speedLabel(stats.ratings[i].speed, _l10n),
-                  leading: PlatformIcon(
-                      GamePlatform.values.byName(stats.ratings[i].source),
-                      size: 15,
-                      color: i == index ? Colors.black : null),
-                  onTap: () => setState(() => _series = i),
-                ),
-            ]),
-          ),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        SectionHeader(
+          _l10n.translate('stats_rating'),
+          trailing: names.length == 1
+              ? Text(names.single.$2,
+                  textAlign: TextAlign.end, style: _text.bodySmall)
+              : null,
+        ),
+        // More than three do not fit next to each other.
+        if (names.length > 3)
+          FilterRow([
+            MenuCell<int>(
+                tooltip: _l10n.translate('stats_rating'),
+                options: names,
+                selected: index,
+                onChanged: choose)
+          ])
+        else if (names.length > 1)
+          SquareTabs<int>(options: names, selected: index, onChanged: choose),
+        Container(
+          color: AppColors.cream,
+          padding:
+              const EdgeInsets.fromLTRB(AppSpacing.lg, 10, AppSpacing.lg, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text('${series.points.last.rating}',
-                      style: _text.headlineSmall
-                          ?.copyWith(fontFeatures: AppTheme.tabular)),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(change > 0 ? '+$change' : '$change',
-                        style: _text.titleSmall?.copyWith(
-                            color:
-                                change == 0 ? AppColors.textSecondary : color)),
+              Text('${series.points.last.rating}', style: AppText.display(38)),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                    change > 0
+                        ? '+$change'
+                        : change < 0
+                            ? '\u2212${-change}'
+                            : '0',
+                    style: AppText.body(17,
+                        weight: 700,
+                        color: change < 0
+                            ? AppColors.error
+                            : AppColors.textPrimary)),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text('${_l10n.translate('stats_peak')} ${series.peak}',
+                    textAlign: TextAlign.end, style: _text.bodySmall),
+              ),
+            ],
+          ),
+        ),
+        AspectRatio(
+          aspectRatio: 2,
+          child: CustomPaint(
+            painter: const SquaresPainter(rows: 4, dark: AppColors.creamDark),
+            child: LineChart(
+              LineChartData(
+                minY: low - pad,
+                maxY: high + pad,
+                gridData: const FlGridData(show: false),
+                borderData: FlBorderData(show: false),
+                titlesData: const FlTitlesData(show: false),
+                // Room for the mark at the end of the line.
+                maxX: spots.last.x + math.max(1, spots.last.x) * 0.03,
+                lineTouchData: LineTouchData(
+                  getTouchedSpotIndicator: (_, indexes) => [
+                    for (final _ in indexes)
+                      const TouchedSpotIndicatorData(
+                        FlLine(color: AppColors.textPrimary, strokeWidth: 1),
+                        FlDotData(show: false),
+                      ),
+                  ],
+                  touchTooltipData: LineTouchTooltipData(
+                    fitInsideHorizontally: true,
+                    fitInsideVertically: true,
+                    tooltipRoundedRadius: 0,
+                    getTooltipColor: (_) => AppColors.textPrimary,
+                    getTooltipItems: (touched) => [
+                      for (final t in touched)
+                        LineTooltipItem(
+                          '${t.y.round()}\n',
+                          AppText.display(20, color: Colors.white),
+                          children: [
+                            TextSpan(
+                                text: date
+                                    .format(series.points[t.x.round()].time),
+                                style: AppText.body(13, color: Colors.white)),
+                          ],
+                        ),
+                    ],
                   ),
-                  Expanded(
-                    child: Text(
-                        '${_l10n.translate('stats_peak')} ${series.peak}',
-                        textAlign: TextAlign.end,
-                        style: _text.bodySmall),
+                ),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    color: AppColors.green,
+                    barWidth: 3,
+                    dotData: FlDotData(
+                      checkToShowDot: (spot, bar) => spot == bar.spots.last,
+                      getDotPainter: (_, __, ___, ____) => FlDotSquarePainter(
+                          size: 12,
+                          color: AppColors.yellow,
+                          strokeWidth: 2,
+                          strokeColor: AppColors.textPrimary),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                height: 130,
-                child: LineChart(
-                  LineChartData(
-                    minY: low - pad,
-                    maxY: high + pad,
-                    gridData: const FlGridData(show: false),
-                    borderData: FlBorderData(show: false),
-                    titlesData: const FlTitlesData(show: false),
-                    lineTouchData: LineTouchData(
-                      touchTooltipData: LineTouchTooltipData(
-                        fitInsideHorizontally: true,
-                        fitInsideVertically: true,
-                        getTooltipColor: (_) => AppColors.background,
-                        getTooltipItems: (touched) => [
-                          for (final t in touched)
-                            LineTooltipItem(
-                              '${t.y.round()}\n',
-                              const TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontWeight: FontWeight.w700),
-                              children: [
-                                TextSpan(
-                                    text: date.format(
-                                        series.points[t.x.round()].time),
-                                    style: const TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontWeight: FontWeight.w400,
-                                        fontSize: 12)),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                    lineBarsData: [
-                      LineChartBarData(
-                        spots: spots,
-                        color: AppColors.primary,
-                        barWidth: 2,
-                        dotData: const FlDotData(show: false),
-                        belowBarData: BarAreaData(
-                          show: true,
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              AppColors.primary.withValues(alpha: 0.25),
-                              AppColors.primary.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  duration: Duration.zero,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Row(children: [
-                Expanded(
-                    child: Text(date.format(series.points.first.time),
-                        style: _text.labelSmall)),
-                Expanded(
-                  child: Text(date.format(series.points.last.time),
-                      textAlign: TextAlign.end, style: _text.labelSmall),
-                ),
-              ]),
-            ],
+              duration: Duration.zero,
+            ),
           ),
+        ),
+        Padding(
+          padding:
+              const EdgeInsets.fromLTRB(AppSpacing.lg, 6, AppSpacing.lg, 0),
+          child: Row(children: [
+            Expanded(
+                child: Text(date.format(series.points.first.time),
+                    style: _text.bodySmall)),
+            Expanded(
+              child: Text(date.format(series.points.last.time),
+                  textAlign: TextAlign.end, style: _text.bodySmall),
+            ),
+          ]),
         ),
       ],
     );
@@ -506,111 +531,99 @@ class _StatsPageState extends State<StatsPage> {
   Widget _openings(GameStats stats) {
     final all = _whiteOpenings ? stats.whiteOpenings : stats.blackOpenings;
     final shown = _allOpenings ? all : all.take(_openingsShown).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(_l10n.translate('stats_openings')),
-        SizedBox(
+    return Column(children: [
+      SectionHeader(_l10n.translate('stats_openings')),
+      SquareTabs<bool>(
+        options: [
+          (true, _l10n.translate('stats_as_white')),
+          (false, _l10n.translate('stats_as_black')),
+        ],
+        selected: _whiteOpenings,
+        onChanged: (v) => setState(() {
+          _whiteOpenings = v;
+          _allOpenings = false;
+        }),
+      ),
+      if (shown.isEmpty)
+        Container(
           width: double.infinity,
-          child: SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(
-                  value: true,
-                  label: Text(_l10n.translate('stats_as_white'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis)),
-              ButtonSegment(
-                  value: false,
-                  label: Text(_l10n.translate('stats_as_black'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis)),
-            ],
-            selected: {_whiteOpenings},
-            onSelectionChanged: (s) => setState(() {
-              _whiteOpenings = s.first;
-              _allOpenings = false;
-            }),
-          ),
+          color: AppColors.cream,
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Text(_l10n.translate('no_games'), style: _text.bodySmall),
         ),
-        const SizedBox(height: AppSpacing.md),
-        AppCard(
-          child: Column(children: [
-            if (shown.isEmpty)
-              Text(_l10n.translate('no_games'), style: _text.bodySmall),
-            for (final o in shown)
-              _recordRow(o.name, null, o.record, first: o == shown.first),
-            if (all.length > _openingsShown)
-              TextButton(
-                onPressed: () => setState(() => _allOpenings = !_allOpenings),
-                child: Text(_allOpenings
-                    ? _l10n.translate('show_less')
-                    : '${_l10n.translate('show_all')} (${all.length})'),
-              ),
-          ]),
+      for (final (i, o) in shown.indexed) _recordRow(i, o.name, o.record),
+      if (all.length > _openingsShown)
+        TextButton(
+          onPressed: () => setState(() => _allOpenings = !_allOpenings),
+          child: Text(_allOpenings
+              ? _l10n.translate('show_less')
+              : '${_l10n.translate('show_all')} (${all.length})'),
         ),
-      ],
-    );
+    ]);
   }
 
   // ------------------------------------------------------------------ tables
 
-  Widget _recordTable(String titleKey, List<(String, IconData?, Record)> rows) {
-    final used = rows.where((r) => r.$3.total > 0).toList();
-    if (used.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(_l10n.translate(titleKey)),
-        AppCard(
+  Widget _recordRow(int index, String label, Record record) => MergeSemantics(
+        child: Container(
+          color: stripe(index),
+          padding:
+              const EdgeInsets.fromLTRB(AppSpacing.lg, 9, AppSpacing.lg, 12),
           child: Column(children: [
-            for (final (key, icon, record) in used)
-              _recordRow(_l10n.translate(key), icon, record,
-                  first: key == used.first.$1),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                    child: Text(label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(16, weight: 600, height: 1.2))),
+                const SizedBox(width: AppSpacing.md),
+                Text(_games(record.total), maxLines: 1, style: _text.bodySmall),
+                const SizedBox(width: AppSpacing.md),
+                Text(_l10n.percent(record.score),
+                    maxLines: 1, style: AppText.display(25)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            RecordBar(record),
           ]),
         ),
-      ],
-    );
-  }
+      );
 
-  Widget _recordRow(String label, IconData? icon, Record record,
-      {required bool first}) {
-    return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : AppSpacing.lg),
-      child: Column(children: [
-        Row(children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: AppColors.textSecondary),
-            const SizedBox(width: AppSpacing.sm),
-          ],
-          Expanded(
-              flex: 2,
-              child: Text(label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: _text.titleSmall)),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-                _l10n
-                    .translate('games_count')
-                    .replaceAll('{n}', '${record.total}'),
-                textAlign: TextAlign.end,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _text.bodySmall),
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 52),
-            child: Text(_l10n.percent(record.score),
-                textAlign: TextAlign.end,
-                maxLines: 1,
-                style:
-                    _text.titleSmall?.copyWith(fontFeatures: AppTheme.tabular)),
-          ),
+  /// Records next to each other as squares: name, explanation, record.
+  Widget _recordSquares(List<(String, String?, Record)> cells,
+          {required bool darkFirst}) =>
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, (name, hint, record)) in cells.indexed)
+            Expanded(
+                child:
+                    _recordSquare(name, hint, record, i.isEven == darkFirst)),
         ]),
-        const SizedBox(height: 6),
-        RecordBar(record, height: 6),
-      ]),
+      );
+
+  Widget _recordSquare(String name, String? hint, Record record, bool dark) {
+    final color = dark ? AppColors.onGreen : AppColors.textPrimary;
+    Widget line(String text, TextStyle style) =>
+        FittedBox(fit: BoxFit.scaleDown, child: Text(text, style: style));
+    final cell = MergeSemantics(
+      child: Container(
+        color: dark ? AppColors.greenLight : AppColors.cream,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            line(record.total == 0 ? '–' : _l10n.percent(record.score),
+                AppText.display(34, height: 1.05, color: color)),
+            line(name, AppText.body(15, weight: 700, color: color)),
+            line(_games(record.total), AppText.body(14, color: color)),
+          ],
+        ),
+      ),
     );
+    return hint == null ? cell : Tooltip(message: hint, child: cell);
   }
 
   Widget _endings(GameStats stats) {
@@ -619,47 +632,48 @@ class _StatsPageState extends State<StatsPage> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(_l10n.translate(titleKey),
-              style: _text.titleSmall?.copyWith(color: color)),
+          Text(_l10n.translate(titleKey), style: _text.titleSmall),
           const SizedBox(height: AppSpacing.sm),
           for (final e in GameEnding.values)
-            if ((endings[e] ?? 0) > 0)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(children: [
-                  Expanded(
-                      child: Text(_l10n.translate('ending_${e.name}'),
-                          style: _text.bodySmall)),
-                  Text(_l10n.percent(endings[e]! / total),
-                      style: _text.titleSmall
-                          ?.copyWith(fontFeatures: AppTheme.tabular)),
-                ]),
+            if ((endings[e] ?? 0) > 0) ...[
+              Row(children: [
+                Expanded(
+                    child: Text(_l10n.translate('ending_${e.name}'),
+                        style: _text.bodyMedium)),
+                Text(_l10n.percent(endings[e]! / total),
+                    style: _text.titleSmall),
+              ]),
+              const SizedBox(height: 3),
+              FractionallySizedBox(
+                widthFactor: endings[e]! / total,
+                child: SizedBox(height: 10, child: ColoredBox(color: color)),
               ),
+              const SizedBox(height: 10),
+            ],
           if (total == 0) Text('–', style: _text.bodySmall),
         ],
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(_l10n.translate('stats_endings')),
-        AppCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                  child: column(
-                      'ending_wins', stats.winEndings, AppColors.success)),
-              const SizedBox(width: AppSpacing.xl),
-              Expanded(
-                  child: column(
-                      'ending_losses', stats.lossEndings, AppColors.error)),
-            ],
-          ),
+    return Column(children: [
+      SectionHeader(_l10n.translate('stats_endings')),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+                child:
+                    column('ending_wins', stats.winEndings, AppColors.success)),
+            const SizedBox(width: AppSpacing.xl),
+            Expanded(
+                child: column(
+                    'ending_losses', stats.lossEndings, AppColors.error)),
+          ],
         ),
-      ],
-    );
+      ),
+    ]);
   }
 
   Widget _bestWin(GameStats stats) {
@@ -669,43 +683,16 @@ class _StatsPageState extends State<StatsPage> {
     final view = GameView(best.game);
     final opponent = view.isWhite(username) ? 'black' : 'white';
     final locale = Localizations.localeOf(context).toString();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(_l10n.translate('stats_best_win')),
-        AppCard(
-          onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => GameReplayPage(
-                      gameData: best.game, currentUsername: username))),
-          child: Row(children: [
-            const Icon(Icons.emoji_events_outlined,
-                color: AppColors.warning, size: 28),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(view.name(opponent, _l10n),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _text.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(
-                      '${GameView.speedLabel(view.speed, _l10n)} · '
-                      '${DateFormat.yMMMd(locale).format(view.createdAt)}',
-                      style: _text.bodySmall),
-                ],
-              ),
-            ),
-            Text('${best.rating}',
-                style:
-                    _text.titleLarge?.copyWith(fontFeatures: AppTheme.tabular)),
-            const Icon(Icons.chevron_right, color: AppColors.textMuted),
-          ]),
-        ),
-      ],
+    return Band(
+      title: '${_l10n.translate('stats_best_win')}: ${best.rating}',
+      subtitle: '${view.name(opponent, _l10n)} · '
+          '${GameView.speedLabel(view.speed, _l10n)} · '
+          '${DateFormat.yMMMd(locale).format(view.createdAt)}',
+      onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => GameReplayPage(
+                  gameData: best.game, currentUsername: username))),
     );
   }
 }

@@ -7,14 +7,14 @@ import '../services/storage_service.dart';
 import '../request.dart';
 import '../services/api_client.dart';
 import '../calculation.dart';
-import '../widgets/analysis_radar_chart.dart';
+import '../widgets/chess_piece.dart';
 import '../widgets/player_detail_sheet.dart';
 import '../l10n/app_localizations.dart';
 import '../services/game_repository.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
-import '../widgets/platform_icon.dart';
+import '../widgets/style_board.dart';
 import '../services/device_analysis.dart';
 
 /// Analysed Lichess games read per player. Differences between pieces only
@@ -51,6 +51,10 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   String? _chessComShown;
   List<PlayerData> _savedPlayers = [];
   bool _showAbsolute = false;
+
+  /// The listed player on the board as Black, by name. White is the first
+  /// one listed; without a choice the second is Black.
+  String? _rivalName;
 
   final GameRepository _repo = GameRepository.instance;
 
@@ -201,7 +205,6 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
       strengthData: PieceStrengthData(result.deviations,
           sampleCounts: result.sampleCounts, rating: result.rating),
       stats: result.stats,
-      color: replace?.color ?? _getAvailableColor(),
       gameCount: processed.length,
       displayName: key,
     );
@@ -248,7 +251,6 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
         persist: false,
         action: SnackBarAction(
           label: l10n.translate('undo'),
-          textColor: AppColors.primary,
           onPressed: () {
             if (!mounted || _players.length >= 5) return;
             if (_isListed(player.username)) return;
@@ -368,49 +370,11 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
     }
     if (_isListed(data.username)) return;
 
-    setState(() {
-      // A colour nobody on the chart has yet.
-      final newColor = _getAvailableColor();
-
-      final newPlayer = PlayerData(
-          username: data.username,
-          strengthData: data.strengthData,
-          stats: data.stats,
-          color: newColor,
-          gameCount: data.gameCount,
-          displayName: data.displayName,
-          version: data.version,
-          timestamp: data.timestamp);
-
-      _players.add(newPlayer);
-    });
+    setState(() => _players.add(data));
   }
 
-  Color _getAvailableColor() {
-    final usedColors = _players.map((p) => p.color.toARGB32()).toSet();
-    final candidates = [
-      Colors.cyanAccent,
-      Colors.purpleAccent,
-      AppColors.warning,
-      AppColors.success,
-      Colors.pinkAccent,
-      Colors.yellowAccent,
-    ];
-
-    for (var c in candidates) {
-      if (!usedColors.contains(c.toARGB32())) return c;
-    }
-    return Colors.white;
-  }
-
-  void _showDetails(PlayerData player) {
-    showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => PlayerDetailSheet(player: player));
-  }
+  void _showDetails(PlayerData player) => Navigator.push(context,
+      MaterialPageRoute(builder: (_) => PlayerDetailSheet(player: player)));
 
   /// Results of an older version cannot be drawn next to new ones, so those
   /// are analysed again.
@@ -452,7 +416,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
                 Expanded(
                   child: _savedPlayers.isEmpty
                       ? EmptyState(
-                          icon: Icons.bookmark_border_rounded,
+                          icon: Icons.bookmark_border_sharp,
                           title: l10n.translate('no_saved_profiles'))
                       : ListView.builder(
                           itemCount: _savedPlayers.length,
@@ -472,8 +436,7 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
                               },
                               trailing: IconButton(
                                 tooltip: l10n.translate('delete'),
-                                icon: const Icon(Icons.delete_outline,
-                                    color: AppColors.textSecondary),
+                                icon: const Icon(Icons.delete_outline_sharp),
                                 onPressed: () async {
                                   await _storageService.deleteFromSaved(p);
                                   await _loadSavedPlayers();
@@ -498,180 +461,340 @@ class _AnalysisComparePageState extends State<AnalysisComparePage> {
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: _repo, builder: (context, _) => _buildPage(context));
 
+  PlayerData? get _rival =>
+      _players.skip(1).where((p) => p.username == _rivalName).firstOrNull ??
+      _players.elementAtOrNull(1);
+
   Widget _buildPage(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final text = Theme.of(context).textTheme;
     final busy = _loadingStatus != null;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl),
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(l10n.translate('power_analysis_compare'),
-                  style: text.titleMedium),
-            ),
-            IconButton(
-              icon: const Icon(Icons.bookmark_border_rounded),
-              color: AppColors.textSecondary,
-              onPressed: _showSavedPlayersSheet,
-              tooltip: l10n.translate('saved'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              color: AppColors.primary,
-              disabledColor: AppColors.textMuted,
-              onPressed: busy ? null : _showAddPlayerDialog,
-              tooltip: l10n.translate('add_player'),
-            ),
-          ],
-        ),
-        Text(l10n.translate('piece_dna_intro'),
-            style: text.bodySmall?.copyWith(height: 1.4)),
-        const SizedBox(height: AppSpacing.lg),
+        _buildTitle(busy),
         if (busy) ...[
-          LinearProgressIndicator(minHeight: 3, value: _progress),
-          const SizedBox(height: AppSpacing.sm),
-          Row(children: [
-            Expanded(child: Text(_loadingStatus!, style: text.bodySmall)),
-            if (_engine != null)
-              TextButton(
-                  onPressed: _cancelScan,
-                  child: Text(l10n.translate('cancel'))),
-          ]),
-          const SizedBox(height: AppSpacing.lg),
+          LinearProgressIndicator(minHeight: 4, value: _progress),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
+            child: Row(children: [
+              Expanded(child: Text(_loadingStatus!, style: text.bodySmall)),
+              if (_engine != null)
+                TextButton(
+                    onPressed: _cancelScan,
+                    child: Text(l10n.translate('cancel'))),
+            ]),
+          ),
         ],
         if (_players.isEmpty && !busy)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.xl),
-            child: EmptyState(
-              icon: Icons.radar_rounded,
-              title: l10n.translate(switch (_autoError?.code) {
-                null => 'add_player_hint',
-                AppErrorCode.noGames => 'piece_dna_no_analysis',
-                _ => _autoError!.l10nKey,
-              }),
-              message: l10n.translate('only_lichess_hint'),
-              actionLabel:
-                  l10n.translate(_canRetryAuto ? 'retry' : 'add_player'),
-              onAction: _canRetryAuto ? _retryAuto : _showAddPlayerDialog,
-            ),
+          EmptyState(
+            icon: Icons.person_search_sharp,
+            title: l10n.translate(switch (_autoError?.code) {
+              null => 'add_player_hint',
+              AppErrorCode.noGames => 'piece_dna_no_analysis',
+              _ => _autoError!.l10nKey,
+            }),
+            message: l10n.translate('only_lichess_hint'),
+            actionLabel: l10n.translate(_canRetryAuto ? 'retry' : 'add_player'),
+            onAction: _canRetryAuto ? _retryAuto : _showAddPlayerDialog,
           ),
         if (_players.isNotEmpty) ...[
-          AppCard(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: AnalysisRadarChart(
-              players: _players,
-              showAbsolute: _showAbsolute,
-              onToggleChanged: (val) => setState(() => _showAbsolute = val),
-            ),
+          _buildBoard(),
+          SquareTabs<bool>(
+            options: [
+              (false, l10n.translate('relative')),
+              (true, l10n.translate('absolute')),
+            ],
+            selected: _showAbsolute,
+            onChanged: (v) => setState(() => _showAbsolute = v),
           ),
-          const SizedBox(height: AppSpacing.md),
-          for (final player in _players) ...[
-            _buildPlayerCard(player),
-            const SizedBox(height: AppSpacing.sm),
-          ],
+          for (final (i, player) in _players.indexed) _buildPlayer(i, player),
         ],
         if (!busy)
           for (final p in GamePlatform.values)
             if (_repo.of(p).games.isNotEmpty &&
                 !_isListed(_keyFor(p, _repo.of(p).username!)))
-              _buildDeviceCard(p),
+              _buildDeviceBand(p),
+      ],
+    );
+  }
+
+  /// The strongest and the weakest piece of the first player, and the ways to
+  /// more players.
+  Widget _buildTitle(bool busy) {
+    final l10n = AppLocalizations.of(context)!;
+    final player = _players.firstOrNull;
+    final known = player == null
+        ? const <String>[]
+        : (PieceStrengthData.axisOrder
+            .where((p) => !player.strengthData.isLowSample(p))
+            .toList()
+          ..sort((a, b) => player.strengthData
+              .deviation(b)
+              .compareTo(player.strengthData.deviation(a))));
+    final ranked = known.length > 1;
+    String named(String key, String piece) => l10n
+        .translate(key)
+        .replaceAll('{piece}', l10n.translate('piece_$piece'))
+        .replaceAll('{name}', player!.username);
+
+    return Container(
+      color: AppColors.green,
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 8, AppSpacing.xs, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                      ranked
+                          ? named('best_piece', known.first)
+                          : l10n.translate('power_analysis_compare'),
+                      style: AppText.display(38,
+                          weight: 900, height: 1.05, color: AppColors.onGreen)),
+                ),
+                Text(
+                    ranked
+                        ? named('worst_piece', known.last)
+                        : l10n.translate('piece_dna_intro'),
+                    style: AppText.body(15, color: AppColors.onGreen)),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.bookmark_border_sharp),
+            color: AppColors.onGreen,
+            onPressed: _showSavedPlayersSheet,
+            tooltip: l10n.translate('saved'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.person_add_alt_1_sharp),
+            color: AppColors.onGreen,
+            disabledColor: AppColors.onGreen.withValues(alpha: 0.4),
+            onPressed: busy ? null : _showAddPlayerDialog,
+            tooltip: l10n.translate('add_player'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The number behind a piece's place: a rating, or points against the
+  /// player's average.
+  String _valueText(PlayerData player, String piece) {
+    final data = player.strengthData;
+    if (_showAbsolute) return data.level(piece)?.toString() ?? '–';
+    final value = data.deviation(piece);
+    final text = NumberFormat('0.0', Localizations.localeOf(context).toString())
+        .format(value.abs());
+    return value > 0.049
+        ? '+$text'
+        : value < -0.049
+            ? '\u2212$text'
+            : text;
+  }
+
+  Widget _buildBoard() {
+    final l10n = AppLocalizations.of(context)!;
+    final text = Theme.of(context).textTheme;
+    final white = _players.first, black = _rival;
+    final shown = [white, if (black != null) black];
+    List<double> places(PlayerData p) => [
+          for (final v in p.strengthData.chartValues(absolute: _showAbsolute))
+            v / 100
+        ];
+    bool low(String piece) =>
+        shown.any((p) => p.strengthData.isLowSample(piece));
+
+    // Beside each row of the board: the piece and its number(s).
+    Widget label(String piece) => Expanded(
+          child: MergeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        // "*" marks a piece with too few moves to say much.
+                        '${l10n.translate('piece_$piece')}'
+                        '${low(piece) ? ' *' : ''}',
+                        style: AppText.display(18, height: 1.1)),
+                    Text(shown.map((p) => _valueText(p, piece)).join(' · '),
+                        style: AppText.body(14,
+                            height: 1.15, color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+    final axis = _showAbsolute
+        ? const ['300', '${PieceStrengthData.referenceRating}', '2700']
+        : [
+            l10n.translate('axis_weak'),
+            l10n.translate('axis_average'),
+            l10n.translate('axis_strong'),
+          ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(builder: (context, constraints) {
+          final labels = constraints.maxWidth * 0.2;
+          final board = constraints.maxWidth - labels;
+          return Column(children: [
+            SizedBox(
+              height: board * 5 / 8,
+              child: Row(children: [
+                SizedBox(
+                  width: labels,
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: PieceBoard.pieces.map(label).toList()),
+                ),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: PieceBoard(
+                        mine: places(white),
+                        theirs: black == null ? null : places(black)),
+                  ),
+                ),
+              ]),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(labels, 5, 6, 0),
+              child: Row(children: [
+                for (final (i, name) in axis.indexed)
+                  Expanded(
+                    child: FittedLabel(name, AppText.body(13, weight: 600),
+                        alignment: const [
+                          Alignment.centerLeft,
+                          Alignment.center,
+                          Alignment.centerRight
+                        ][i]),
+                  ),
+              ]),
+            ),
+          ]);
+        }),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 14),
+          child: Text(
+              [
+                l10n.translate(_showAbsolute
+                    ? 'radar_absolute_hint'
+                    : 'radar_relative_hint'),
+                if (PieceBoard.pieces.any(low))
+                  '* ${l10n.translate('low_sample')}.',
+              ].join(' '),
+              style: text.bodySmall),
+        ),
       ],
     );
   }
 
   /// Offers the built-in engine for an account without analysed games.
-  Widget _buildDeviceCard(GamePlatform platform) {
+  Widget _buildDeviceBand(GamePlatform platform) {
     final l10n = AppLocalizations.of(context)!;
-    final text = Theme.of(context).textTheme;
     final count = DeviceAnalysis.candidates(_repo.of(platform).games).length;
     if (count == 0) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.md),
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              PlatformIcon(platform, size: 18),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(_keyFor(platform, _repo.of(platform).username!),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall),
-              ),
-            ]),
-            const SizedBox(height: AppSpacing.xs),
-            Text(l10n.translate('device_scan_body').replaceAll('{n}', '$count'),
-                style: text.bodySmall?.copyWith(height: 1.4)),
-            const SizedBox(height: AppSpacing.md),
-            OutlinedButton.icon(
-              onPressed: () => _analyzeOnDevice(platform),
-              icon: const Icon(Icons.memory, size: 18),
-              label: Text(l10n.translate('device_scan_title')),
-            ),
-          ],
-        ),
+      padding: const EdgeInsets.only(top: 2),
+      child: Band(
+        title: l10n.translate('device_scan_title'),
+        subtitle: '${_keyFor(platform, _repo.of(platform).username!)}. '
+            '${l10n.translate('device_scan_body').replaceAll('{n}', '$count')}',
+        onTap: () => _analyzeOnDevice(platform),
       ),
     );
   }
 
-  Widget _buildPlayerCard(PlayerData player) {
+  Widget _buildPlayer(int index, PlayerData player) {
     final l10n = AppLocalizations.of(context)!;
     final text = Theme.of(context).textTheme;
     final date = DateFormat.MMMd(Localizations.localeOf(context).toString())
         .format(player.timestamp);
+    final onBoard = index == 0 || identical(player, _rival);
+    final rating = player.strengthData.rating;
 
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.sm, AppSpacing.xs, AppSpacing.sm),
-      onTap: player.stats == null ? null : () => _showDetails(player),
-      child: Row(
-        children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration:
-                BoxDecoration(color: player.color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(player.username,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall?.copyWith(fontSize: 15)),
-                const SizedBox(height: 2),
-                Text(
-                    '${l10n.translate('games_count').replaceAll('{n}', '${player.gameCount}')} · $date',
-                    style: text.bodySmall),
-              ],
-            ),
-          ),
-          if (player.stats != null)
-            Text(l10n.translate('details_link'),
-                style: text.labelLarge?.copyWith(color: AppColors.primary)),
-          IconButton(
-            tooltip: l10n.translate('reanalyse'),
-            onPressed: _loadingStatus != null || !_canReanalyze(player)
+    return Material(
+      color: stripe(index),
+      child: InkWell(
+        onTap: !onBoard
+            ? () => setState(() => _rivalName = player.username)
+            : player.stats == null
                 ? null
-                : () => _reanalyze(player),
-            icon: const Icon(Icons.refresh_rounded, size: 20),
-            color: AppColors.textSecondary,
+                : () => _showDetails(player),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 10, top: 6, bottom: 6),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 42,
+                child: onBoard
+                    ? ChessPiece('p', white: index == 0, size: 42)
+                    // Not on the board; tapping puts this player there.
+                    : Tooltip(
+                        message: l10n.translate('compare_player'),
+                        child: const Icon(Icons.swap_horiz_sharp, size: 26)),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(player.username,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium),
+                    Text(
+                        [
+                          if (_showAbsolute && rating != null)
+                            '${rating.round()}',
+                          l10n
+                              .translate('games_count')
+                              .replaceAll('{n}', '${player.gameCount}'),
+                          date,
+                        ].join(' · '),
+                        style: text.bodySmall),
+                  ],
+                ),
+              ),
+              if (player.stats != null)
+                TextButton(
+                  style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(48, 48),
+                      textStyle: AppText.body(15, weight: 700, color: null)
+                          .copyWith(decoration: TextDecoration.underline)),
+                  onPressed: () => _showDetails(player),
+                  child: Text(l10n.translate('details_link')),
+                ),
+              IconButton(
+                tooltip: l10n.translate('reanalyse'),
+                onPressed: _loadingStatus != null || !_canReanalyze(player)
+                    ? null
+                    : () => _reanalyze(player),
+                icon: const Icon(Icons.refresh_sharp, size: 22),
+              ),
+              IconButton(
+                tooltip: l10n.translate('remove'),
+                onPressed: () => _removePlayer(player),
+                icon: const Icon(Icons.close_sharp, size: 22),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: l10n.translate('remove'),
-            onPressed: () => _removePlayer(player),
-            icon: const Icon(Icons.close_rounded,
-                color: AppColors.textSecondary, size: 20),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -707,7 +830,7 @@ class _AddPlayerDialogState extends State<_AddPlayerDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    const fieldStyle = TextStyle(color: AppColors.textPrimary);
+    final fieldStyle = Theme.of(context).textTheme.bodyLarge;
 
     return AlertDialog(
       title: Text(l10n.translate('add_player_lichess')),
