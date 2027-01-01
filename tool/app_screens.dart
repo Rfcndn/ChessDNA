@@ -330,6 +330,9 @@ void main() {
       ];
     }
 
+    final greenBand = find
+        .byWidgetPredicate((w) => w is Container && w.color == AppColors.green);
+
     // -------------------------------------------- one per grandmaster
     final styles = <String, dynamic>{};
     for (final gm in matcher.gms) {
@@ -357,10 +360,26 @@ void main() {
               'percent': m.similarity.round()
             }
         ],
-        'title': box(inPage(find.byType(FittedBox)).first),
+        'title': box(inPage(greenBand).first),
         'board': box(inPage(find.byType(StyleBoard))),
       };
       await save(name);
+
+      // The same player next to that grandmaster.
+      tester.state<NavigatorState>(find.byType(Navigator).first).push(
+          MaterialPageRoute<void>(
+              builder: (_) =>
+                  GmComparePage(result: result, match: result.matches.first)));
+      await settle(4);
+      Rect inCompare(Finder f) => tester.getRect(
+          find.descendant(of: find.byType(GmComparePage), matching: f).first);
+      final head = inCompare(greenBand);
+      final top = inCompare(find.byType(AppBar)).top + statusBar;
+      styles[gm.name]['compare'] = {
+        'file': 'match/${slug(gm.name)}',
+        'head': [0.0, top, head.width, head.bottom - top],
+      };
+      await save('match/${slug(gm.name)}');
     }
     manifest['styles'] = styles;
 
